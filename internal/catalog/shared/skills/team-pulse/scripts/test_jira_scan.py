@@ -1391,6 +1391,41 @@ def test_main_cannot_read_config_returns_1(tmp_path, capsys):
     assert "cannot read --config" in capsys.readouterr().err
 
 
+def _argv_without_config(out, *extra):
+    argv = _argv(out, *extra)
+    position = argv.index("--config")
+    return argv[:position] + argv[position + 2:]
+
+
+def test_main_reads_the_roster_from_pulsed_teams(tmp_path, monkeypatch):
+    requested = []
+
+    def load(teams):
+        requested.append(teams)
+        return jira_scan.parse_roster(_fixture("roster.md"))
+
+    monkeypatch.setattr(jira_scan.pulsed_roster, "load", load)
+    argv = _argv_without_config(tmp_path, "--pulsed-team", "core,tools")
+    assert jira_scan.main(argv, runner=_runner(_world())) == 0
+    assert requested == [["core", "tools"]]
+
+
+def test_main_returns_1_when_pulsed_cannot_load_the_team(tmp_path, monkeypatch, capsys):
+    def load(teams):
+        raise jira_scan.pulsed_roster.PulsedError("pulsed not found")
+
+    monkeypatch.setattr(jira_scan.pulsed_roster, "load", load)
+    argv = _argv_without_config(tmp_path, "--pulsed-team", "core")
+    assert jira_scan.main(argv, runner=_runner(_world())) == 1
+    assert "cannot read --pulsed-team core: pulsed not found" in capsys.readouterr().err
+
+
+def test_main_needs_config_or_pulsed_team(tmp_path):
+    with pytest.raises(SystemExit) as raised:
+        jira_scan.main(_argv_without_config(tmp_path), runner=_runner(_world()))
+    assert raised.value.code == 2
+
+
 @pytest.mark.parametrize("extra", [
     ["--scope", "person"],
     ["--scope", "epic"],

@@ -267,10 +267,10 @@ def test_build_report_shape_and_counts():
     json.dumps(report)
 
 
-def test_is_team_pr_matches_roster_author_or_scope_key():
+def test_is_team_pr_with_a_roster_counts_roster_authors_only():
     roster = {"alice", "bob"}
     assert pr_scan.is_team_pr({"author": "alice", "bucket": "no_ticket"}, roster)
-    assert pr_scan.is_team_pr({"author": "carol", "bucket": "linked_in_scope"}, roster)
+    assert not pr_scan.is_team_pr({"author": "carol", "bucket": "linked_in_scope"}, roster)
     assert not pr_scan.is_team_pr({"author": "carol", "bucket": "linked_out_of_scope"}, roster)
     assert not pr_scan.is_team_pr({"author": "carol", "bucket": "no_ticket"}, roster)
 
@@ -282,6 +282,78 @@ def test_roster_match_is_case_insensitive():
 def test_no_roster_means_scope_key_decides():
     assert pr_scan.is_team_pr({"author": "anyone", "bucket": "linked_in_scope"}, set())
     assert not pr_scan.is_team_pr({"author": "anyone", "bucket": "no_ticket"}, set())
+
+
+def _scope_pr(login, number, key="ABC-1", merged=True):
+    return pr_scan.build_pr({"number": number, "title": f"[{key}] work",
+                             "headRefName": f"feature/{key}/x", "body": "",
+                             "author": {"login": login, "is_bot": False},
+                             "createdAt": "2026-09-10T00:00:00Z",
+                             "mergedAt": "2026-09-11T00:00:00Z" if merged else None,
+                             "isDraft": False, "reviewDecision": "", "url": f"u{number}",
+                             "additions": 1, "deletions": 1},
+                            repo="r", state="merged" if merged else "open", scope=["ABC"],
+                            stale_days=3, now="2026-09-16T00:00:00Z")
+
+
+def _scope_report():
+    merged = [_scope_pr("alice", 1), _scope_pr("carol", 2)]
+    open_prs = [_scope_pr("dave", 3, merged=False)]
+    return pr_scan.build_report(merged, open_prs,
+                                window={"since": "2026-09-09", "until": "2026-09-16"},
+                                config={"org": "o", "repos": ["r"], "keys": ["ABC"],
+                                        "stale_days": 3, "limit": 1000, "roster": ["alice"]},
+                                now="2026-09-16T00:00:00Z")
+
+
+def test_in_scope_prs_by_people_outside_the_roster_are_not_team_counts():
+    counts = _scope_report()["counts"]
+    assert counts["merged_team"] == 1
+    assert counts["open_team"] == 0
+    assert counts["in_scope_outside_roster"] == 2
+
+
+def test_merged_in_scope_table_lists_only_the_roster():
+    markdown = pr_scan.render_markdown(_scope_report())
+    shipped = markdown.split("## Merged in window, in scope")[1].split("##")[0]
+    assert "alice" in shipped
+    assert "carol" not in shipped
+
+
+def test_in_scope_prs_outside_the_roster_get_their_own_section():
+    markdown = pr_scan.render_markdown(_scope_report())
+    section = markdown.split("## In scope, outside the roster")[1].split("\n## ")[0]
+    assert "carol" in section and "dave" in section
+    assert "alice" not in section
+
+
+def test_without_a_roster_there_is_no_outside_the_roster_section():
+    report = _scope_report()
+    report["config"]["roster"] = []
+    assert "## In scope, outside the roster" not in pr_scan.render_markdown(report)
+
+
+def test_main_reads_the_roster_from_pulsed_teams(monkeypatch, tmp_path):
+    monkeypatch.setattr(pr_scan, "fetch", _fake_github([]))
+    monkeypatch.setattr(pr_scan.pulsed_roster, "load",
+                        lambda teams: [{"name": "Al", "github": "alice", "role": "",
+                                        "jira_account_id": None}] if teams == ["core"] else [])
+    code = pr_scan.main(["--org", "acme", "--repos", "web,api", "--since", "2026-09-28",
+                         "--until", "2026-10-05", "--keys", "DL", "--pulsed-team", "core",
+                         "--out", str(tmp_path)])
+    assert code == 0
+    report = json.loads((tmp_path / "prs.json").read_text())
+    assert report["config"]["roster"] == ["alice"]
+
+
+def test_main_returns_1_when_pulsed_cannot_load_the_team(monkeypatch, tmp_path, capsys):
+    def fail(teams):
+        raise pr_scan.pulsed_roster.PulsedError("pulsed not found")
+    monkeypatch.setattr(pr_scan.pulsed_roster, "load", fail)
+    code = pr_scan.main(["--org", "acme", "--repos", "web", "--since", "2026-09-28",
+                         "--pulsed-team", "core", "--out", str(tmp_path)])
+    assert code == 1
+    assert "cannot read --pulsed-team core: pulsed not found" in capsys.readouterr().err
 
 
 def test_counts_separate_team_prs_from_repo_wide():
@@ -634,13 +706,13 @@ def test_build_stack_counts_counts_team_prs_and_sums_size():
             additions=40, deletions=4),
         _pr(4, login="carol", repo="acme/api", merged="2026-10-02T00:00:00Z",
             additions=999, deletions=999),
-        _pr(5, login="carol", title="[DL-7] ours by key", repo="acme/docs",
+        _pr(5, login="carol", title="[DL-7] in scope, not on the roster", repo="acme/docs",
             additions=3, deletions=2),
     ]
     stacks = pr_scan.build_stack_counts(prs, {"web"}, {"api"}, {"alice", "bob"})
     assert stacks["frontend"] == {"merged": 1, "open": 1, "additions": 105, "deletions": 11}
     assert stacks["backend"] == {"merged": 1, "open": 0, "additions": 40, "deletions": 4}
-    assert stacks["other"] == {"merged": 0, "open": 1, "additions": 3, "deletions": 2}
+    assert stacks["other"] == {"merged": 0, "open": 0, "additions": 0, "deletions": 0}
 
 
 def test_opened_in_window_team_counts_team_prs_created_in_window():

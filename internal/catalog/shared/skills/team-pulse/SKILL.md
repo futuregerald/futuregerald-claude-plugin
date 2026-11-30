@@ -181,7 +181,12 @@ it desynchronises the tracker from GitHub so today's PRs appear with no matching
 — which reads exactly like the "code shipped, tickets not moved" red flag the report format
 treats as a finding.
 
-Load the team roster from the team config. If the scope falls outside the configured team, ask the user for its members and tracker project key.
+Load the team roster. **When `pulsed` is installed and `pulsed team list` shows the team, pulsed is
+the roster's source of truth**: it holds names, GitHub logins, Jira account IDs and standing
+instructions, and stays current when people join or leave. Read it with `pulsed team show <slug>`
+and pass the slugs to both scripts with `--pulsed-team`. Otherwise use the team config's roster
+table. If the scope falls outside the configured team, ask the user for its members and tracker
+project key.
 
 ## Step 2: Collect (Scripts First, Then One Agent Per Source)
 
@@ -329,13 +334,16 @@ context, so it is mechanical and must not go to an agent:
 ```bash
 python3 <skill-dir>/scripts/jira_scan.py \
   --keys ABC,XYZ --since {START_DATE} --until {END_DATE} \
-  --config <team config path> \
+  --pulsed-team <slug,slug> \
   --excluded-resolutions "Won't Do,Declined,Duplicate" \
   --word-limit {WORD_LIMIT} --out .updates
 ```
 
-- `--config` is the team config file (Step 1). The script reads its roster table and matches
-  assignees by the optional Jira Account ID column first, by name otherwise.
+- `--pulsed-team` reads the roster from pulsed (Step 1). Without pulsed, pass
+  `--config <team config path>` instead; the script then reads its roster table. Either way it
+  matches assignees by Jira account ID first, by name otherwise.
+- `--keys` are the projects the team's own tickets live in. Never pass another team's project:
+  every PR on its tickets lands in `linked_in_scope`.
 - `--excluded-resolutions` takes the values on the team config's Excluded resolutions line
   (Step 1), comma-separated. The values in the example above are one site's, not a default; never
   pass them without reading the config.
@@ -367,9 +375,10 @@ counts. The last line,
 
 **Exit codes:**
 - **0** — continue with step 2 of the order above.
-- **1** (`acli unavailable: …` or `cannot read --config …`) — dispatch Agent A as the fallback.
-  When the message is `cannot read --config`, the roster table is the problem and Agent A needs the
-  same roster, so fix the team config first.
+- **1** (`acli unavailable: …`, `cannot read --config …` or `cannot read --pulsed-team …`) —
+  dispatch Agent A as the fallback. When the message is about `--config` or `--pulsed-team`, the
+  roster is the problem and Agent A needs the same roster, so fix it first: check the slug against
+  `pulsed team list`, or fall back to `--config`.
 - **2 with `INCOMPLETE: <keys>`** — continue with step 2 of the order above, and report those
   keys as "not measured", the same rule as Step 2b's `INCOMPLETE`. Both files are still written,
   with the failed keys under `## Not measured`, so `--jira-map .updates/jira.json` still works. The
@@ -388,7 +397,7 @@ go to an agent:
 python3 <skill-dir>/scripts/pr_scan.py \
   --org ORG --repos repo-one,repo-two \
   --since {START_DATE} --until {END_DATE} --keys ABC,XYZ \
-  --roster handle-one,handle-two,handle-three \
+  --pulsed-team <slug,slug> \
   --frontend-repos repo-one --backend-repos repo-two \
   --jira-map .updates/jira.json \
   --stale-days 3 --out .updates
@@ -403,12 +412,15 @@ python3 <skill-dir>/scripts/pr_scan.py \
   `## By epic` rows are keyed by the ticket key on the PR, not by epic: say so, and never present
   those rows as epics. An unreadable map makes the script exit 1 with `cannot read --jira-map`.
 
-**`--roster` is not optional.** Repos are shared with other teams, so without it every count is
+**A roster is not optional.** Repos are shared with other teams, so without it every count is
 repo-wide and overstates the team's output, measured at 83 repo-wide against 22 for the team in
-one real week. Pass the roster's GitHub handles from the team config and read the `*_team`
-counts (`merged_team`, `open_team`, `stale_unreviewed_team`, `no_ticket_team`,
-`opened_in_window_team`), never the bare totals. See "Count the team, not the repo" in
-[report-format.md](references/report-format.md).
+one real week. Pass `--pulsed-team` (or, without pulsed, `--roster` with the team config's GitHub
+handles; the two combine) and read the `*_team` counts (`merged_team`, `open_team`,
+`stale_unreviewed_team`, `no_ticket_team`, `opened_in_window_team`), never the bare totals. With a
+roster, a PR is the team's only when a roster member wrote it. PRs on in-scope tickets by anyone
+else are counted in `in_scope_outside_roster` and listed under `## In scope, outside the roster`:
+mention them on the epic they belong to, never in a person's numbers. See "Count the team, not
+the repo" in [report-format.md](references/report-format.md).
 
 It writes `prs.json` and `prs.md`. Every PR lands in exactly one bucket: `linked_in_scope`,
 `linked_out_of_scope`, `no_ticket`, `declared_no_ticket`. `no_ticket` is the point of the step:
@@ -417,7 +429,9 @@ and never merged while its ticket reads Done.
 
 `prs.md` is the whole GitHub picture; there is no GitHub agent. Every row links its PR:
 - `## Not on the board`, `## Another team's ticket`, `## Stale, unreviewed open PRs`
-- `## Merged in window, in scope`, with Opened, Merged and Size columns
+- `## Merged in window, in scope`, the team's PRs, with Opened, Merged and Size columns
+- `## In scope, outside the roster`: PRs on your tickets by people not on the roster, when a
+  roster is given
 - `## Open PRs (team)`: every team PR open now, whatever its age, drafts included, oldest first,
   with its review state; an approved PR reads `approved, not merged`
 - `## Frontend vs backend` and `## By epic` (merged and open, per side), when the stack flags or

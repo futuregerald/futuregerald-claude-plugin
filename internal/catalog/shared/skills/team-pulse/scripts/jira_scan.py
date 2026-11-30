@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse, urlsplit, urlunsplit
 
+import pulsed_roster
+
 PLACEHOLDER = re.compile(r"^\[.*\]$")
 ELLIPSIS = "…"
 CARD_TYPES = ("inlineCard", "blockCard", "embedCard")
@@ -1126,8 +1128,11 @@ def build_parser():
     parser.add_argument("--keys", required=True, help="comma-separated Jira project keys")
     parser.add_argument("--since", required=True, help="YYYY-MM-DD")
     parser.add_argument("--until", default=None, help="YYYY-MM-DD (default: today, UTC)")
-    parser.add_argument("--config", required=True, metavar="PATH",
-                        help="team config markdown holding the roster table")
+    roster_source = parser.add_mutually_exclusive_group(required=True)
+    roster_source.add_argument("--config", metavar="PATH",
+                               help="team config markdown holding the roster table")
+    roster_source.add_argument("--pulsed-team", metavar="SLUGS",
+                               help="comma-separated pulsed team slugs to read the roster from")
     parser.add_argument("--scope", choices=SCOPES, default="team")
     parser.add_argument("--person", default=None, help="roster name; required with --scope person")
     parser.add_argument("--epic", default=None, help="epic key; required with --scope epic")
@@ -1154,12 +1159,19 @@ def main(argv: list[str] | None = None, runner=subprocess.run) -> int:
     excluded = _split(args.excluded_resolutions)
     if not keys or not excluded:
         parser.error("--keys and --excluded-resolutions need at least one value")
-    try:
-        with open(args.config) as handle:
-            roster = parse_roster(handle.read())
-    except (OSError, ValueError) as error:
-        print(f"cannot read --config {args.config}: {error}", file=sys.stderr)
-        return 1
+    if args.pulsed_team:
+        try:
+            roster = pulsed_roster.load(_split(args.pulsed_team))
+        except pulsed_roster.PulsedError as error:
+            print(f"cannot read --pulsed-team {args.pulsed_team}: {error}", file=sys.stderr)
+            return 1
+    else:
+        try:
+            with open(args.config) as handle:
+                roster = parse_roster(handle.read())
+        except (OSError, ValueError) as error:
+            print(f"cannot read --config {args.config}: {error}", file=sys.stderr)
+            return 1
     try:
         _acli_text(["jira", "auth", "status"], runner)
     except AcliError as error:
