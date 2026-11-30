@@ -15,6 +15,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pulsed_roster
 
 KEY_PATTERN = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
@@ -146,9 +147,12 @@ def epic_for(pr, jira_map):
     return None
 
 
-def build_epic_rollup(prs, frontend, backend, jira_map):
+def build_epic_rollup(prs, frontend, backend, jira_map, roster=()):
+    roster = {name.lower() for name in roster}
     rollup = {}
     for pr in prs:
+        if roster and not is_team_pr(pr, roster):
+            continue
         if jira_map:
             epic = epic_for(pr, jira_map)
             targets = [epic] if epic else []
@@ -302,7 +306,9 @@ def render_markdown(report):
         f"**No ticket {counts['no_ticket']}** "
         f"({counts['no_ticket_human']} human, {counts['no_ticket_bot']} bot) · "
         f"Declared no-ticket {counts['declared_no_ticket']} · "
-        f"Stale, unreviewed {counts['stale_unreviewed']}",
+        f"Stale, unreviewed {counts['stale_unreviewed']}"
+        + (f" · In scope, outside the roster {counts['in_scope_outside_roster']}"
+           if roster else ""),
         "",
         "## Not on the board",
         "",
@@ -504,6 +510,10 @@ def main(argv=None):
         except pulsed_roster.PulsedError as error:
             print(f"cannot read --pulsed-team {args.pulsed_team}: {error}", file=sys.stderr)
             return 1
+        if not members:
+            print(f"cannot read --pulsed-team {args.pulsed_team}: no GitHub logins",
+                  file=sys.stderr)
+            return 1
         roster += [h for h in members if h.lower() not in {r.lower() for r in roster}]
     frontend = {r.strip() for r in args.frontend_repos.split(",") if r.strip()}
     backend = {r.strip() for r in args.backend_repos.split(",") if r.strip()}
@@ -539,7 +549,8 @@ def main(argv=None):
     if frontend or backend:
         report["stacks"] = build_stack_counts(merged + open_prs, frontend, backend, set(roster))
     if frontend or backend or args.jira_map:
-        report["epics"] = build_epic_rollup(merged + open_prs, frontend, backend, jira_map)
+        report["epics"] = build_epic_rollup(merged + open_prs, frontend, backend, jira_map,
+                                            roster)
 
     os.makedirs(args.out, exist_ok=True)
     json_path = os.path.join(args.out, "prs.json")
@@ -552,7 +563,8 @@ def main(argv=None):
     counts = report["counts"]
     print(f"{json_path}\n{md_path}")
     print(f"TEAM   merged={counts['merged_team']} open={counts['open_team']} "
-          f"stale_unreviewed={counts['stale_unreviewed_team']} no_ticket={counts['no_ticket_team']}")
+          f"stale_unreviewed={counts['stale_unreviewed_team']} no_ticket={counts['no_ticket_team']} "
+          f"outside_roster={counts['in_scope_outside_roster']}")
     print(f"repos  merged={counts['merged']} open={counts['open']} "
           f"stale_unreviewed={counts['stale_unreviewed']} no_ticket={counts['no_ticket']} "
           f"other_teams={counts['linked_out_of_scope']}")

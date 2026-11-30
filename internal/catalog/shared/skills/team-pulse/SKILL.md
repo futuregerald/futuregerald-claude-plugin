@@ -411,6 +411,8 @@ python3 <skill-dir>/scripts/pr_scan.py \
   on the fallback path. It rolls each PR up to its epic through the child-to-epic map. Without it,
   `## By epic` rows are keyed by the ticket key on the PR, not by epic: say so, and never present
   those rows as epics. An unreadable map makes the script exit 1 with `cannot read --jira-map`.
+- `cannot read --pulsed-team …` (exit 1) means pulsed failed or the team has no GitHub logins:
+  check the slug against `pulsed team list`, or pass `--roster` instead.
 
 **A roster is not optional.** Repos are shared with other teams, so without it every count is
 repo-wide and overstates the team's output, measured at 83 repo-wide against 22 for the team in
@@ -434,8 +436,8 @@ and never merged while its ticket reads Done.
   roster is given
 - `## Open PRs (team)`: every team PR open now, whatever its age, drafts included, oldest first,
   with its review state; an approved PR reads `approved, not merged`
-- `## Frontend vs backend` and `## By epic` (merged and open, per side), when the stack flags or
-  the map are given
+- `## Frontend vs backend` and `## By epic` (the team's PRs, merged and open, per side), when the
+  stack flags or the map are given
 - `## Closed without merging`, with the closed date
 
 **If the script exits with `TRUNCATED`, do not proceed.** Narrow the window and rerun. `gh pr list`

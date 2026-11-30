@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse, urlsplit, urlunsplit
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pulsed_roster
 
 PLACEHOLDER = re.compile(r"^\[.*\]$")
@@ -1159,7 +1160,9 @@ def main(argv: list[str] | None = None, runner=subprocess.run) -> int:
     excluded = _split(args.excluded_resolutions)
     if not keys or not excluded:
         parser.error("--keys and --excluded-resolutions need at least one value")
-    if args.pulsed_team:
+    if args.pulsed_team is not None:
+        if not _split(args.pulsed_team):
+            parser.error("--pulsed-team needs at least one team slug")
         try:
             roster = pulsed_roster.load(_split(args.pulsed_team))
         except pulsed_roster.PulsedError as error:

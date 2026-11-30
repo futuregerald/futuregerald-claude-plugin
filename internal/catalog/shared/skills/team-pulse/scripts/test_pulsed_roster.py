@@ -80,3 +80,38 @@ def test_missing_pulsed_binary_raises():
 def test_github_handles_skips_people_without_one():
     roster = pulsed_roster.load(["core", "tools"], runner=_runner())
     assert pulsed_roster.github_handles(roster) == ["alice", "Bob-GH"]
+
+
+def test_members_on_leave_stay_on_the_roster():
+    teams = {"core": {"slug": "core", "members": [_member("x", "X Example", "x", status="on_leave")]}}
+    assert [p["name"] for p in pulsed_roster.load(["core"], runner=_runner(teams=teams))] == [
+        "X Example"]
+
+
+def test_members_without_a_handle_are_kept_apart_by_name():
+    teams = {"core": {"slug": "core", "members": [
+        {"name": "One Example", "status": "active"},
+        {"name": "Two Example", "status": "active"},
+    ]}}
+    names = [p["name"] for p in pulsed_roster.load(["core"], runner=_runner(teams=teams))]
+    assert names == ["One Example", "Two Example"]
+
+
+def test_members_with_neither_name_nor_handle_are_skipped():
+    teams = {"core": {"slug": "core", "members": [{"status": "active", "github_login": "ghost"}]}}
+    assert pulsed_roster.load(["core"], runner=_runner(teams=teams)) == []
+
+
+def test_os_errors_running_pulsed_raise_pulsed_error():
+    def run(cmd, **kwargs):
+        raise PermissionError("denied")
+    with pytest.raises(pulsed_roster.PulsedError, match="cannot run pulsed: denied"):
+        pulsed_roster.load(["core"], runner=run)
+
+
+@pytest.mark.parametrize("payload", ["null", "[]", '{"members": {}}', '{"members": ["x"]}'])
+def test_unexpected_json_shapes_raise_pulsed_error(payload):
+    def run(cmd, **kwargs):
+        return SimpleNamespace(returncode=0, stdout=payload, stderr="")
+    with pytest.raises(pulsed_roster.PulsedError, match="unexpected JSON"):
+        pulsed_roster.load(["core"], runner=run)

@@ -1420,6 +1420,14 @@ def test_main_returns_1_when_pulsed_cannot_load_the_team(tmp_path, monkeypatch, 
     assert "cannot read --pulsed-team core: pulsed not found" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("slugs", ["", ","])
+def test_main_rejects_an_empty_pulsed_team(tmp_path, slugs):
+    with pytest.raises(SystemExit) as raised:
+        jira_scan.main(_argv_without_config(tmp_path, "--pulsed-team", slugs),
+                       runner=_runner(_world()))
+    assert raised.value.code == 2
+
+
 def test_main_needs_config_or_pulsed_team(tmp_path):
     with pytest.raises(SystemExit) as raised:
         jira_scan.main(_argv_without_config(tmp_path), runner=_runner(_world()))

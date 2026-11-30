@@ -356,6 +356,40 @@ def test_main_returns_1_when_pulsed_cannot_load_the_team(monkeypatch, tmp_path, 
     assert "cannot read --pulsed-team core: pulsed not found" in capsys.readouterr().err
 
 
+def test_main_returns_1_when_the_pulsed_team_has_no_github_logins(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(pr_scan.pulsed_roster, "load",
+                        lambda teams: [{"name": "Rae", "github": "", "role": "",
+                                        "jira_account_id": None}])
+    code = pr_scan.main(["--org", "acme", "--repos", "web", "--since", "2026-09-28",
+                         "--pulsed-team", "core", "--out", str(tmp_path)])
+    assert code == 1
+    assert "cannot read --pulsed-team core: no GitHub logins" in capsys.readouterr().err
+
+
+def test_outside_roster_count_is_on_the_summary_line():
+    markdown = pr_scan.render_markdown(_scope_report())
+    assert "In scope, outside the roster 2" in markdown.split("## Not on the board")[0]
+
+
+def test_main_prints_the_outside_roster_count(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(pr_scan, "fetch", _fake_github([]))
+    pr_scan.main(["--org", "acme", "--repos", "web,api", "--since", "2026-09-28",
+                  "--until", "2026-10-05", "--keys", "DL", "--roster", "nobody",
+                  "--out", str(tmp_path)])
+    assert "outside_roster=2" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("script", ["pr_scan.py", "jira_scan.py"])
+def test_scripts_import_their_helpers_in_isolated_mode(script):
+    import subprocess
+    import sys
+    from pathlib import Path
+    path = Path(__file__).resolve().parent / script
+    result = subprocess.run([sys.executable, "-I", str(path), "--help"],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
 def test_counts_separate_team_prs_from_repo_wide():
     def make(login, title, branch, number):
         return pr_scan.build_pr({"number": number, "title": title, "headRefName": branch,
@@ -669,6 +703,14 @@ def test_build_epic_rollup_splits_by_stack_through_the_jira_map():
     rollup = pr_scan.build_epic_rollup([fe, be], {"web"}, {"api"}, {"DL-2986": "DL-2047"})
     assert rollup == {"DL-2047": {"frontend": {"merged": 1, "open": 0},
                                   "backend": {"merged": 0, "open": 1}}}
+
+
+def test_build_epic_rollup_with_a_roster_counts_only_roster_prs():
+    ours = _pr(1, login="alice", title="[DL-2986] form", repo="acme/web")
+    theirs = _pr(2, login="carol", title="[DL-2986] endpoint", repo="acme/api")
+    rollup = pr_scan.build_epic_rollup([ours, theirs], {"web"}, {"api"}, {}, roster={"alice"})
+    assert rollup == {"DL-2986": {"frontend": {"merged": 0, "open": 1},
+                                  "backend": {"merged": 0, "open": 0}}}
 
 
 def test_build_epic_rollup_without_a_map_uses_the_in_scope_key():
