@@ -3936,7 +3936,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                     "cache_read_tokens": 345000,
                     "output_tokens": 500,
                     "content": "orchestrating swarm",
-                    "tool_calls": [{"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-carbon-medium", "workspace": "share", "brief": "go"}}],
+                    "tool_calls": [{"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "workspace": "share", "brief": "go"}}],
                 },
             ]
             self.write_jsonl(sub_path, sub_steps)
@@ -3944,7 +3944,7 @@ class TestAutonomousBreaker(unittest.TestCase):
             for blocked_before_unlock in (
                 {"name": "run_command", "args": {"CommandLine": "git fetch '/tmp/share' 'abc1234'"}},
                 {"name": "read_file", "args": {"Path": "/repo/internal/service.go"}},
-                {"name": "swarm", "args": {"action": "add", "name": "impl-2", "model": "gemini-4-carbon-medium", "brief": "more"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl-2", "model": "gemini-4-neon-high", "brief": "more"}},
             ):
                 res_blk = self.execute_breaker(
                     {
@@ -4192,7 +4192,7 @@ class TestAutonomousBreaker(unittest.TestCase):
 
             for denied_spawn_at_450k in (
                 {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Child Orchestrator", "Model": "inherit", "Prompt": "continue"}},
-                {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-carbon-medium", "brief": "go"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "brief": "go"}},
             ):
                 res_spawn_blk = self.execute_breaker(
                     {

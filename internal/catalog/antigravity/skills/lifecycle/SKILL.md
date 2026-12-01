@@ -9,7 +9,7 @@ Run all 12 phases in order on the current task. Every phase has a gate; do not s
 
 ## Setup
 
-Before starting Phase 0, create and maintain the session's `task.md` artifact (`<appDataDir>/brain/<conversation-id>/task.md`) with one checklist item per phase (Phases 0 through 12, marking 0½ and 9 as conditional). Check off each phase only when its gate passes.
+Before starting Phase 0, create and maintain the session's `task.md` artifact (`<appDataDir>/brain/<conversation-id>/task.md`) with one checklist item per phase (Phases 0 through 12, marking 0½ and 9 as conditional). Check off each phase only when its gate passes. Whenever Root delegates Phases 3½–12 to a `TypeName: "self"` Child Orchestrator (or auto-chains via `BATON_CONTINUE`), pass Root's exact `task.md` path and Root conversation ID so the Child Orchestrator keeps Root's `task.md` updated live (`[/]` active, `[x]` done, omitting `ArtifactMetadata` on Root's path) at every phase/stage boundary.
 
 ## The 12 Phases
 

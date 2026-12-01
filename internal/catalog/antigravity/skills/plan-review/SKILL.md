@@ -52,7 +52,7 @@ invoke_subagent({
 })
 ```
 
-*(Never pass `Model: "pro"` on Neon, Argon, or Carbon sessions.)*
+*(Never pass `Model: "pro"` on Neon or Argon sessions.)*
 
 ## After the Reviewer Returns
 

@@ -22,7 +22,7 @@ Executes the full 12-phase Development Lifecycle in Antigravity using a **Thin R
 
 ## Phase Sequence & Model Routing
 
-Create and maintain `<appDataDir>/brain/<conversation-id>/task.md` with all phases below, checking off each phase only when its gate passes:
+Create and maintain `<appDataDir>/brain/<conversation-id>/task.md` with all phases below, checking off each phase only when its gate passes. **Whenever Root spawns a `TypeName: "self"` Child Orchestrator (including baton chains), Root MUST pass its exact `task.md` path and Root conversation ID; the Child Orchestrator MUST update Root's `task.md` checkboxes (`[/]` active, `[x]` done, omitting `ArtifactMetadata` on Root's path) at every phase/stage boundary (`3½`, `4`, `5–6`, `7`, `8–9`, `10`, `11`, `12`) so the user always sees live progress:**
 
 | # | Phase | Execution & Model | Action | Gate |
 |---|---|---|---|---|

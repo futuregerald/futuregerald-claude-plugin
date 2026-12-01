@@ -39,7 +39,7 @@ invoke_subagent({
 })
 ```
 
-- **Model routing (`GEMINI.md` §0.9):** In `peer-pipeline-swarm`, default `impl` is **`gemini-4-neon-high`** (dropping to **`gemini-4-neon-medium`** under `/start-small`). With `invoke_subagent`, always pass `Model: "inherit"` (`24.8k` Turn-1 floor; inherits your active UI model — **Neon High** or **Neon Medium**). Never pass `Model: "pro"` on Neon, Argon, or Carbon sessions. Reserve `Model: "flash"` strictly for `<50` LOC single-file mechanical boilerplate/renames with zero error-handling, concurrency, or security judgment.
+- **Model routing (`GEMINI.md` §0.9):** In `peer-pipeline-swarm`, default `impl` is **`gemini-4-neon-high`** (dropping to **`gemini-4-neon-medium`** under `/start-small`). With `invoke_subagent`, always pass `Model: "inherit"` (`24.8k` Turn-1 floor; inherits your active UI model — **Neon High** or **Neon Medium**). Never pass `Model: "pro"` on Neon or Argon sessions. Reserve `Model: "flash"` strictly for `<50` LOC single-file mechanical boilerplate/renames with zero error-handling, concurrency, or security judgment.
 - **Cap warm reuse at 1 phase (+ its fix round) & `<320k` compaction guard:** Never reuse a warm implementer across more than 1 roadmap phase (`~80k–100k` context) and keep peak context `<320k` to avoid the `512k` auto-compaction cliff (`25+` wasted re-discovery turns).
 - **End your turn immediately** after `invoke_subagent` if waiting asynchronously; never poll `manage_subagents` in a loop.
 
@@ -67,7 +67,7 @@ Follow [`comprehensive-code-review`](../comprehensive-code-review/SKILL.md):
 ## Red Flags
 
 **Never:**
-- Pass `Model: "pro"` to `invoke_subagent` on an Argon or Carbon session (downgrades to Gemini 3.1 Pro).
+- Pass `Model: "pro"` to `invoke_subagent` on a Neon or Argon session (downgrades to Gemini 3.1 Pro).
 - Run unscoped `go test ./...` or E2E suites inside an implementer subagent.
 - Allow reviewers to run shell commands (`run_command`), spikes, or git mutations.
 - Reuse a warm implementer across multiple roadmap phases.

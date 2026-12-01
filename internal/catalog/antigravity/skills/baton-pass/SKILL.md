@@ -5,7 +5,7 @@ description: >-
   context picks up the work — both with swarm (peer-pipeline-swarm / native
   swarm) and without swarm (invoke_subagent / inline). MANDATORY in Antigravity
   and Gemini when the breaker hook warns that the context estimate has reached
-  ~310k tokens (it blocks at ~350k, sized for 512k compaction on Carbon, Argon,
+  ~310k tokens (it blocks at ~350k, sized for 512k compaction on Neon, Argon,
   Hydrogen, and Flash 3.8), before auto-compaction hits, or when asked to
   "pass the baton", "baton pass", "save active context", "snapshot context", or
   "continue from active context". Not a replacement for regular handoffs.
