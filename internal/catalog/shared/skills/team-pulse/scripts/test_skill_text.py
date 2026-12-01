@@ -480,3 +480,15 @@ def test_person_example_carries_collected_other_work():
     assert other["items"] and other["note"] and other["caveats"]
     epic_keys = sorted(e["key"] for e in payload["epics"])
     assert sorted(other["epics_excluded"]) == epic_keys
+
+
+def test_one_on_one_keeps_the_pulsed_roster_and_leaves_tiles_out():
+    import json
+
+    payload = json.loads(read(SKILL / "assets" / "payloads" / "person.json"))
+    assert "tiles" not in payload
+    tiles_row = next(l for l in read(PAYLOAD_MD).splitlines() if l.startswith("| Executive Scorecard tiles"))
+    assert "Never in a 1:1" in tiles_row
+    skill = read(SKILL_MD)
+    assert "pulsed_roster" in skill or "--pulsed-team" in skill
+    assert skill.count("--pulsed-team <slug,slug>") >= 2
