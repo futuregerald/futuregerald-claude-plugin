@@ -64,6 +64,12 @@ Epic progress below covers the whole epic, not just this week.
 
 ---
 
+## 03e. Week by week
+
+{{PERSON_TREND}}
+
+---
+
 ## 04. Talking Points
 
 {{TALKING_POINTS}}

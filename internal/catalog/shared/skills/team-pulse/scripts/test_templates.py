@@ -21,6 +21,7 @@ MD_SECTIONS = [
     "02c. Other work assigned",
     "03. Open PRs",
     "03d. Compared with the team",
+    "03e. Week by week",
     "04. Talking Points",
     "05. Bottom Line",
 ]
@@ -32,6 +33,7 @@ HTML_SECTIONS = [
     "Other work assigned",
     "Open PRs",
     "Compared with the team",
+    "Week by week",
     "Talking Points",
 ]
 SCORECARD_ROWS = [
