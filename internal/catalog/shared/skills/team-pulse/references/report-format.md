@@ -41,8 +41,9 @@ leaves the manager unable to say what the person actually built.
   than it is.
 - **Count the team, not the repo.** Repos are shared: in one real week, 83 PRs merged repo-wide
   against 22 by the team. Use `pr_scan.py`'s `*_team` counts; the repo-wide figure is at most one line
-  of context. A PR is the team's when its author is on the roster (use for "who has a stale PR") or
-  its key is in scope (use for "what work on our epics is in flight"). Say which you used.
+  of context. A PR is the team's only when its author is on the roster. PRs on in-scope tickets by
+  anyone else are listed under `## In scope, outside the roster`: mention them on the epic they
+  belong to as other teams' contributions, never in the team's totals.
 - **PRs in flight come in three kinds worth reporting:** `stale_unreviewed` (stale and nobody
   reviewing it — oldest first, bots excluded), no ticket at all (human authors only; bots counted,
   never listed), and another team's key. An approved-but-unmerged PR is a different problem and is

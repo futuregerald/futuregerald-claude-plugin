@@ -15,6 +15,9 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pulsed_roster
+
 KEY_PATTERN = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
 NO_TICKET_PATTERN = re.compile(r"(?i)(?:^|[^A-Z0-9])no-ticket(?:[^A-Z0-9]|$)")
 SEARCH_API_CAP = 1000
@@ -84,9 +87,13 @@ def is_stale_unreviewed(stale, review):
 
 
 def is_team_pr(pr, roster):
-    if pr.get("author", "").lower() in roster:
-        return True
+    if roster:
+        return pr.get("author", "").lower() in roster
     return pr.get("bucket") == "linked_in_scope"
+
+
+def is_in_scope_outside_roster(pr, roster):
+    return bool(roster) and pr.get("bucket") == "linked_in_scope" and not is_team_pr(pr, roster)
 
 
 def effective_limit(state, limit):
@@ -140,9 +147,12 @@ def epic_for(pr, jira_map):
     return None
 
 
-def build_epic_rollup(prs, frontend, backend, jira_map):
+def build_epic_rollup(prs, frontend, backend, jira_map, roster=()):
+    roster = {name.lower() for name in roster}
     rollup = {}
     for pr in prs:
+        if roster and not is_team_pr(pr, roster):
+            continue
         if jira_map:
             epic = epic_for(pr, jira_map)
             targets = [epic] if epic else []
@@ -238,6 +248,8 @@ def build_report(merged, open_prs, window, config, now):
         1 for pr in everything
         if is_team_pr(pr, roster)
         and window["since"] <= (pr["created_at"] or "")[:10] <= window["until"])
+    counts["in_scope_outside_roster"] = sum(
+        1 for pr in everything if is_in_scope_outside_roster(pr, roster))
     return {
         "generated_at": now,
         "window": window,
@@ -294,7 +306,9 @@ def render_markdown(report):
         f"**No ticket {counts['no_ticket']}** "
         f"({counts['no_ticket_human']} human, {counts['no_ticket_bot']} bot) · "
         f"Declared no-ticket {counts['declared_no_ticket']} · "
-        f"Stale, unreviewed {counts['stale_unreviewed']}",
+        f"Stale, unreviewed {counts['stale_unreviewed']}"
+        + (f" · In scope, outside the roster {counts['in_scope_outside_roster']}"
+           if roster else ""),
         "",
         "## Not on the board",
         "",
@@ -338,11 +352,23 @@ def render_markdown(report):
         ["PR", "Title", "Author", "Age", "Review", "URL"]))
 
     lines += ["", "## Merged in window, in scope", ""]
-    shipped = [pr for pr in report["merged"] if pr["bucket"] == "linked_in_scope"]
+    shipped = _team_only([pr for pr in report["merged"] if pr["bucket"] == "linked_in_scope"],
+                         roster)
     lines.append(_table(
         [(_link(pr), _cell(pr["title"]), pr["author"], ", ".join(pr["keys"]),
           _date(pr["created_at"]), _date(pr["merged_at"]), _size(pr)) for pr in shipped],
         ["PR", "Title", "Author", "Keys", "Opened", "Merged", "Size"]))
+
+    if roster:
+        outsiders = [pr for pr in everything if is_in_scope_outside_roster(pr, roster)]
+        lines += ["", "## In scope, outside the roster", "",
+                  "PRs on your tickets written by people not on the roster. Not counted as the "
+                  "team's work.", ""]
+        lines.append(_table(
+            [(_link(pr), _cell(pr["title"]), pr["author"], ", ".join(pr["keys"]),
+              "merged" if pr["merged_at"] else "open", _date(pr["created_at"]))
+             for pr in outsiders],
+            ["PR", "Title", "Author", "Keys", "State", "Opened"]))
 
     lines += ["", render_open_prs(report["open"], roster)]
     if "stacks" in report:
@@ -455,8 +481,11 @@ def main(argv=None):
     parser.add_argument("--keys", default="", help="comma-separated project key prefixes")
     parser.add_argument("--roster", default="",
                         help="comma-separated GitHub handles of the team; a PR counts as the "
-                             "team's when its author is on this list OR its ticket key is in "
-                             "--keys. Without it, shared-repo totals include other teams.")
+                             "team's only when its author is on this list. Without a roster, "
+                             "a PR counts when its ticket key is in --keys.")
+    parser.add_argument("--pulsed-team", default="",
+                        help="comma-separated pulsed team slugs; their members' GitHub logins "
+                             "are added to --roster")
     parser.add_argument("--frontend-repos", default="",
                         help="comma-separated repos counted as frontend; bare names match "
                              "with or without the org/ prefix")
@@ -474,6 +503,18 @@ def main(argv=None):
     repos = [r.strip() for r in args.repos.split(",") if r.strip()]
     scope = [k.strip().upper() for k in args.keys.split(",") if k.strip()]
     roster = [h.strip() for h in args.roster.split(",") if h.strip()]
+    teams = [t.strip() for t in args.pulsed_team.split(",") if t.strip()]
+    if teams:
+        try:
+            members = pulsed_roster.github_handles(pulsed_roster.load(teams))
+        except pulsed_roster.PulsedError as error:
+            print(f"cannot read --pulsed-team {args.pulsed_team}: {error}", file=sys.stderr)
+            return 1
+        if not members:
+            print(f"cannot read --pulsed-team {args.pulsed_team}: no GitHub logins",
+                  file=sys.stderr)
+            return 1
+        roster += [h for h in members if h.lower() not in {r.lower() for r in roster}]
     frontend = {r.strip() for r in args.frontend_repos.split(",") if r.strip()}
     backend = {r.strip() for r in args.backend_repos.split(",") if r.strip()}
     jira_map = {}
@@ -508,7 +549,8 @@ def main(argv=None):
     if frontend or backend:
         report["stacks"] = build_stack_counts(merged + open_prs, frontend, backend, set(roster))
     if frontend or backend or args.jira_map:
-        report["epics"] = build_epic_rollup(merged + open_prs, frontend, backend, jira_map)
+        report["epics"] = build_epic_rollup(merged + open_prs, frontend, backend, jira_map,
+                                            roster)
 
     os.makedirs(args.out, exist_ok=True)
     json_path = os.path.join(args.out, "prs.json")
@@ -521,7 +563,8 @@ def main(argv=None):
     counts = report["counts"]
     print(f"{json_path}\n{md_path}")
     print(f"TEAM   merged={counts['merged_team']} open={counts['open_team']} "
-          f"stale_unreviewed={counts['stale_unreviewed_team']} no_ticket={counts['no_ticket_team']}")
+          f"stale_unreviewed={counts['stale_unreviewed_team']} no_ticket={counts['no_ticket_team']} "
+          f"outside_roster={counts['in_scope_outside_roster']}")
     print(f"repos  merged={counts['merged']} open={counts['open']} "
           f"stale_unreviewed={counts['stale_unreviewed']} no_ticket={counts['no_ticket']} "
           f"other_teams={counts['linked_out_of_scope']}")
