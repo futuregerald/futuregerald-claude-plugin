@@ -70,6 +70,12 @@ Epic progress below covers the whole epic, not just this week.
 
 ---
 
+## 03f. Bike-shedding and overengineering
+
+{{REVIEW_READ}}
+
+---
+
 ## 04. Talking Points
 
 {{TALKING_POINTS}}

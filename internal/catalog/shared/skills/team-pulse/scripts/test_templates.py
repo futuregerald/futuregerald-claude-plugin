@@ -22,6 +22,7 @@ MD_SECTIONS = [
     "03. Open PRs",
     "03d. Compared with the team",
     "03e. Week by week",
+    "03f. Bike-shedding and overengineering",
     "04. Talking Points",
     "05. Bottom Line",
 ]
@@ -34,6 +35,7 @@ HTML_SECTIONS = [
     "Open PRs",
     "Compared with the team",
     "Week by week",
+    "Bike-shedding and overengineering",
     "Talking Points",
 ]
 SCORECARD_ROWS = [

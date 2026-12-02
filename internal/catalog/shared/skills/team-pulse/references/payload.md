@@ -36,6 +36,7 @@ Forecast does not use a payload. It keeps its own script (see `references/foreca
 | 1:1 team comparison | `one_on_one.team_comparison`, the output of `pulsed query team-comparison` copied verbatim; write only `read` (required for `1:1 Prep`) |
 | 1:1 other work | `one_on_one.other_work`, the output of `pulsed query other-work` copied verbatim; write only `note` (required for `1:1 Prep`) |
 | 1:1 week by week | `one_on_one.person_trend`, the output of `pulsed query person-trend` copied verbatim; write only `read` (required for `1:1 Prep`) |
+| 1:1 review read | `one_on_one.review_read`, the `review_read` from `pulsed query review-sample` with Agent R's `concerns` merged in by `jq`; the orchestrator writes nothing in it (required for `1:1 Prep`) |
 | Per-section notes | `section_notes` (see section 6) |
 
 ## 3. Prose fields

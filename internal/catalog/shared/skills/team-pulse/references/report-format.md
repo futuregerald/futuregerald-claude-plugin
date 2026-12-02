@@ -246,8 +246,8 @@ A single-person (1:1 prep) pulse does **not** use the team skeleton. Both 1:1 fi
 order, and the HTML page mirrors the markdown:
 
 Scorecard (this week) → 01 Wins to Recognise → 02 Epics → 02b Work Breakdown by Epic → 02c Other
-work assigned → 03 Open PRs → 03d Compared with the team → 03e Week by week → 04 Talking Points
-(then questions to ask) → 05 Bottom Line.
+work assigned → 03 Open PRs → 03d Compared with the team → 03e Week by week → 03f Bike-shedding
+and overengineering → 04 Talking Points (then questions to ask) → 05 Bottom Line.
 
 In the fallback template there is no roster, person card, risk register or EM section (pulsed's `pulse-1on1` renders `people` and `risks`; see `references/payload.md`). What those carry in a team pulse
 goes here instead: wins and documents the person wrote go under Wins; blockers and risks go on the
@@ -288,6 +288,7 @@ markup the template asks for is markup. A PR title is text, never HTML.
 | `{{CLOSED_UNMERGED_NOTE}}` | PRs closed without merging in the window, worth asking about, linked; an empty string if none | both |
 | `{{TEAM_COMPARISON}}` | The fallback template has no team comparison, because only pulsed computes it: write "Team comparison needs pulsed; not collected." | both |
 | `{{PERSON_TREND}}` | The fallback template has no week-by-week trend, because only pulsed stores past reports: write "Week by week needs pulsed; not collected." | both |
+| `{{REVIEW_READ}}` | The fallback template has no review read, because only pulsed picks the sample: write "Bike-shedding and overengineering needs pulsed; not collected." | both |
 | `{{TALKING_POINTS}}` | Numbered points, each tied to linked evidence: `1. ` lines in md, `<li>` items in html | both |
 | `{{QUESTIONS_TO_ASK}}` | Two to four open questions, in one paragraph | both |
 | `{{BOTTOM_LINE}}` | Two or three sentences: the overall read and the actions | both |
