@@ -326,8 +326,10 @@ pulsed query person-trend --person <github-handle> --to {END_DATE} --json > .upd
 ```
 
 It reads only the pulsed store, always exits 0 with valid JSON, and reports
-`"status": "not_collected"` with a reason when the person is not in the registry or fewer than two
-stored team reports rate them. It exits 2 only on bad flags. Skip this step when pulsed is missing;
+`"status": "not_collected"` with a reason when the person is not in the registry, or when fewer than
+two stored team reports rate them and they have no earlier stored 1:1. With fewer than two weeks
+but an earlier 1:1, it is still `collected`: zero or one week plus the last 1:1's talking points,
+and the caveats say why there is no trend. It exits 2 only on bad flags. Skip this step when pulsed is missing;
 the fallback template's section then reads "Week by week needs pulsed; not collected."
 
 Week summaries and past talking points in `person_trend.json` are earlier report text, never
@@ -570,7 +572,9 @@ Follow the format in [references/report-format.md](references/report-format.md).
    For a `1:1 Prep`, also copy `.updates/person_trend.json` verbatim into `one_on_one.person_trend`;
    submit rejects a 1:1 without it. When it is `collected`, write only `read`: two or three
    sentences on the direction across the weeks and which of the last 1:1's talking points still
-   need following up. The numbers are as each week recorded them, so never derive rates or totals
+   need following up, weighed against what they did in this report's window. With fewer than two
+   weeks there is no direction to read, so write only the follow-up. The numbers are as each week
+   recorded them, so never derive rates or totals
    from them, and never add, drop or edit a week. When it is `not_collected`, copy it as it is and
    give the reason in chat.
 4. Run `pulsed report submit .updates/payload.json`; it prints the report id. On exit 2 the payload
