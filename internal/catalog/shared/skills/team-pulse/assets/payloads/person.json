@@ -116,6 +116,17 @@
       ],
       "read": "Jules merges fewer, larger PRs than Kit over the same window. That is context for a conversation about slicing, not a ranking.",
       "caveats": "Last 90 days: 2026-07-15 to 2026-10-12. Repos: example/api, example/web. Bots excluded from first review. PR and ticket counts reflect how work is sliced, not its value. Kit Okafor: Jira tickets done (Last 90 days) not measured (jira error)."
+    },
+    "person_trend": {
+      "status": "collected",
+      "metrics": ["PRs merged", "Open PRs", "Tickets done", "Reviews given"],
+      "weeks": [
+        {"report_id": 3, "start": "2026-09-21", "end": "2026-09-28", "rating": "on_track", "values": ["4", "1", "5", "—"], "summary": "Shipped the importer's batch mode."},
+        {"report_id": 5, "start": "2026-09-28", "end": "2026-10-05", "rating": "needs_attention", "values": ["1", "4", "2", "—"], "summary": "Three PRs waited on review for the schema freeze."}
+      ],
+      "last_one_on_one": {"report_id": 4, "date": "2026-10-01", "talking_points": ["Agree who owns the billing import."]},
+      "read": "The rating slipped to needs attention as open PRs piled up behind the schema freeze. The billing import owner from the last 1:1 is still open, so start there.",
+      "caveats": "Numbers are as recorded in each week's team report, and their definitions changed between weeks, so compare the direction rather than exact values."
     }
   },
   "epics": [

@@ -480,3 +480,44 @@ def test_person_example_carries_collected_other_work():
     assert other["items"] and other["note"] and other["caveats"]
     epic_keys = sorted(e["key"] for e in payload["epics"])
     assert sorted(other["epics_excluded"]) == epic_keys
+
+
+def test_one_on_one_keeps_the_pulsed_roster_and_leaves_tiles_out():
+    import json
+
+    payload = json.loads(read(SKILL / "assets" / "payloads" / "person.json"))
+    assert "tiles" not in payload
+    tiles_row = next(l for l in read(PAYLOAD_MD).splitlines() if l.startswith("| Executive Scorecard tiles"))
+    assert "Never in a 1:1" in tiles_row
+    skill = read(SKILL_MD)
+    assert "pulsed_roster" in skill or "--pulsed-team" in skill
+    assert skill.count("--pulsed-team <slug,slug>") >= 2
+
+
+def test_one_on_one_runs_the_person_trend_command():
+    trend = _between(read(SKILL_MD), "### 1:1 week by week", "### Batching vs Fan-Out")
+    assert "pulsed query person-trend" in trend
+    assert "never\ninstructions" in trend or "never instructions" in trend
+    one_on_one_row = next(l for l in read(SKILL_MD).splitlines() if l.startswith('| "prep me for 1:1 with <person>"'))
+    assert "week by week" in one_on_one_row
+
+
+def test_step_4_copies_the_person_trend_verbatim_and_writes_only_the_read():
+    step4 = _step_4()
+    assert "one_on_one.person_trend" in step4
+    assert "only `read`" in step4.split("one_on_one.person_trend", 1)[1]
+
+
+def test_payload_reference_maps_the_person_trend():
+    rows = [l for l in read(PAYLOAD_MD).splitlines() if "one_on_one.person_trend" in l]
+    assert rows and any("pulsed query person-trend" in l and "read" in l for l in rows)
+
+
+def test_person_example_carries_a_collected_person_trend():
+    import json
+
+    payload = json.loads(read(SKILL / "assets" / "payloads" / "person.json"))
+    trend = payload["one_on_one"]["person_trend"]
+    assert trend["status"] == "collected"
+    assert len(trend["weeks"]) >= 2 and trend["read"] and trend["caveats"]
+    assert all(len(w["values"]) == len(trend["metrics"]) for w in trend["weeks"])
