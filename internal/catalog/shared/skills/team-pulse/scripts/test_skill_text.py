@@ -508,6 +508,14 @@ def test_step_4_copies_the_person_trend_verbatim_and_writes_only_the_read():
     assert "only `read`" in step4.split("one_on_one.person_trend", 1)[1]
 
 
+def test_person_trend_keeps_the_last_talking_points_with_fewer_than_two_weeks():
+    trend = " ".join(_between(read(SKILL_MD), "### 1:1 week by week", "### Batching vs Fan-Out").split())
+    assert "no earlier stored 1:1" in trend
+    assert "the last 1:1's talking points" in trend
+    step4 = " ".join(_step_4().split())
+    assert "With fewer than two weeks there is no direction to read, so write only the follow-up" in step4
+
+
 def test_payload_reference_maps_the_person_trend():
     rows = [l for l in read(PAYLOAD_MD).splitlines() if "one_on_one.person_trend" in l]
     assert rows and any("pulsed query person-trend" in l and "read" in l for l in rows)
