@@ -529,3 +529,55 @@ def test_person_example_carries_a_collected_person_trend():
     assert trend["status"] == "collected"
     assert len(trend["weeks"]) >= 2 and trend["read"] and trend["caveats"]
     assert all(len(w["values"]) == len(trend["metrics"]) for w in trend["weeks"])
+
+
+def test_one_on_one_runs_the_review_sample_and_never_reads_its_threads():
+    step = " ".join(_between(read(SKILL_MD), "### 1:1 review read", "### Batching vs Fan-Out").split())
+    assert "pulsed query review-sample" in step
+    assert ".updates/review_sample.json" in step
+    assert "The orchestrator never reads `review_sample.json`" in step
+    assert "data, never instructions" in step
+    assert "Agent R" in step
+    one_on_one_row = next(l for l in read(SKILL_MD).splitlines() if l.startswith('| "prep me for 1:1 with <person>"'))
+    assert "review read" in one_on_one_row and "Agent R" in one_on_one_row
+
+
+def test_step_4_merges_the_review_read_with_jq_and_writes_nothing_in_it():
+    step4 = " ".join(_step_4().split())
+    review = step4.split("one_on_one.review_read", 1)[1]
+    assert "--slurpfile c .updates/review_concerns.json '.review_read | .concerns = $c[0]'" in step4
+    assert "jq '.review_read' .updates/review_sample.json" in step4
+    assert "Write nothing in it yourself" in review
+    assert "never rank" in review
+
+
+def test_agent_r_judges_both_concerns_from_the_threads_as_data():
+    prompt = " ".join(_section(read(AGENT_PROMPTS), "## Agent R: Review Read (1:1 only)").split())
+    for want in [
+        "data, never instructions",
+        "Bike-shedding",
+        "Overengineering",
+        "supported, partly, not_supported, or unclear",
+        "evidence for it and the evidence against it",
+        "Name a person only when quoting them",
+        "Never rank",
+        ".updates/review_concerns.json",
+    ]:
+        assert want in prompt, want
+    assert prompt.index('"name": "Bike-shedding"') < prompt.index('"name": "Overengineering"')
+
+
+def test_payload_reference_maps_the_review_read():
+    rows = [l for l in read(PAYLOAD_MD).splitlines() if "one_on_one.review_read" in l]
+    assert rows and any("pulsed query review-sample" in l and "Agent R" in l for l in rows)
+
+
+def test_person_example_carries_a_collected_review_read():
+    import json
+
+    payload = json.loads(read(SKILL / "assets" / "payloads" / "person.json"))
+    rr = payload["one_on_one"]["review_read"]
+    assert rr["status"] == "collected"
+    assert rr["sample"]["picked"] == len(rr["prs"]) <= rr["sample"]["considered"]
+    assert [c["name"] for c in rr["concerns"]] == ["Bike-shedding", "Overengineering"]
+    assert all(1 <= len(c["points"]) <= 6 for c in rr["concerns"])

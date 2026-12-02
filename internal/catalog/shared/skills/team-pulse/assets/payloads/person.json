@@ -127,6 +127,19 @@
       "last_one_on_one": {"report_id": 4, "date": "2026-10-01", "talking_points": ["Agree who owns the billing import."]},
       "read": "The rating slipped to needs attention as open PRs piled up behind the schema freeze. The billing import owner from the last 1:1 is still open, so start there.",
       "caveats": "Numbers are as recorded in each week's team report, and their definitions changed between weeks, so compare the direction rather than exact values."
+    },
+    "review_read": {
+      "status": "collected",
+      "sample": {"start": "2026-07-15", "end": "2026-10-12", "considered": 9, "picked": 3, "basis": "3 of 9 PRs merged 2026-07-15 to 2026-10-12, picked for size, days open and review comments"},
+      "prs": [
+        {"repo": "example/api", "number": 214, "url": "https://github.com/example/api/pull/214", "title": "Batch mode for the importer", "lines": 840, "days_open": "6.5", "review_comments": 14, "author_replies": 9},
+        {"repo": "example/web", "number": 88, "url": "https://github.com/example/web/pull/88", "title": "Import progress view", "lines": 320, "days_open": "3.0", "review_comments": 6, "author_replies": 4},
+        {"repo": "example/api", "number": 220, "url": "https://github.com/example/api/pull/220", "title": "Retry failed rows", "lines": 190, "days_open": "2.1", "review_comments": 5, "author_replies": 2}
+      ],
+      "concerns": [
+        {"name": "Bike-shedding", "verdict": "not_supported", "points": ["Naming threads on example/api#214 closed after one reply each.", "Most comments on example/web#88 were about behaviour, not style."]},
+        {"name": "Overengineering", "verdict": "partly", "points": ["A reviewer asked to drop the pluggable row parser in example/api#214, and it was cut back.", "example/api#220 stayed small and was merged in two days."]}
+      ]
     }
   },
   "epics": [
