@@ -644,7 +644,7 @@ func TestAntigravityThinSupervisorPlannerAndManifestCatalogInvariants(t *testing
 		`"BATON_HARD_CEILING_TOKENS", 450000`,
 		`"SUBAGENT_TOKEN_CAP", 350000`,
 		`BATON_CONTINUE:`,
-		`invoke_subagent(TypeName=\"self\", Model=\"inherit\")`,
+		`swarm(action=\"add\", name=\"orch-next\", model=\"gemini-4-neon-high\", workspace=\"inherit\")`,
 	} {
 		if !strings.Contains(breakerStr, needle) {
 			t.Errorf("autonomous_breaker.py missing %q", needle)

@@ -5,7 +5,7 @@
 
 - **Repo / Worktree:** `<abs-path>` (e.g. `/Users/dev/project`)
 - **Branch & HEAD SHA:** `<branch-name>` (`<git-rev-parse-HEAD>`)
-- **Execution Mode:** `swarm | subagent | inline`
+- **Execution Mode:** `swarm | inline`
 - **Anchored WIP Ref / Swarm Wind-Down:** `<none | merged-to-branch | baton/<stream> (<sha>) — all swarm workers killed>`
 - **Plan Path:** `<abs-path-to-PLAN.md>`
 - **Active Phase:** `Phase N (<Name>)`

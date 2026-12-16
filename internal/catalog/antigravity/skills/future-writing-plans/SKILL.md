@@ -18,7 +18,7 @@ Assume they are a skilled developer, but know almost nothing about our toolset o
 
 **Announce at start:** "I'm using the future-writing-plans skill to create the implementation plan."
 
-**Context:** Run in a dedicated worktree or on a feature branch before any source file is edited. Keep `1–2` file bounded plans inline in the Root Supervisor; for `3+`-file, cross-package, or unknown-blast-radius tasks, offload Phase 2–3 caller tracing and plan drafting to the Stage-1 `planner` subagent (`invoke_subagent` with `TypeName: "planner"`, `Model: "inherit"`, `24.8k` floor; never edits source/test files and returns `### Open Questions for User` instead of guessing UX/product ambiguity).
+**Context:** Run in a dedicated worktree or on a feature branch before any source file is edited. Keep `1–2` file bounded plans inline in the Root Supervisor; for `3+`-file, cross-package, or unknown-blast-radius tasks, offload Phase 2–3 caller tracing and plan drafting to a Stage-1 `swarm` `planner` worker (`swarm{action: "add", name: "planner", model: "gemini-4-neon-high", workspace: "inherit"}`, reading `~/.gemini/config/plugins/antigravity-subagents/agents/planner.md`, `29.3k` floor; never edits source/test files, returns `### Open Questions for User` instead of guessing UX/product ambiguity, and is killed immediately via `swarm{action: "kill", name: "planner"}` on completion).
 
 **Save plans to:** `docs/plans/YYYY-MM-DD-<feature-name>.md` (git-ignored, mirrored to `/tmp/plan-<project>-<stream>.md` for `share`-workspace workers; never leave an untracked `PLAN.md` in repos that do not ignore it, and never `git add` temporary plans), then run `python3 ~/.gemini/config/skills/subagent-driven-development/scripts/build_subagent_context.py pre-code --output /tmp/subagent-context-<project>-<stream>.md --plan /tmp/plan-<project>-<stream>.md --root <repo_root> [--slice <file:start-end> ...] [--touch <planned_path> ...]` to generate `## Turn-1 Parallel Read Manifest` (`TURN1_READ_MANIFEST:`).
 
@@ -83,7 +83,7 @@ Anything deliberately pushed out of scope or waiting on a future phase.
 ```markdown
 # [Feature Name] Implementation Plan
 
-> **For Antigravity / Gemini:** REQUIRED SUB-SKILL: Use `/start` (`peer-pipeline-swarm`) or `subagent-driven-development` (`invoke_subagent` with `TypeName: "implementer"`, `Model: "inherit"`) to implement this plan.
+> **For Antigravity / Gemini:** REQUIRED SUB-SKILL: Use `/start` (`peer-pipeline-swarm`) or `subagent-driven-development` (`swarm` `impl` worker on `gemini-4-neon-high` with `workspace: "share"`) to implement this plan.
 
 **Goal:** [One sentence describing what this builds and why it matters to the user/product]
 
@@ -146,7 +146,7 @@ Plans specify **interfaces, cases, and gates — never function bodies**. A plan
 
 ## Plan Review Gate (Mandatory Before Execution)
 
-Before handing the plan off for implementation — and before asking the user how they want to execute it — run the **`plan-review`** skill (`gemini-4-neon-xhigh` one-shot `swarm` worker `plan-rev` when UI is not on `Neon XHigh`, or `invoke_subagent` `TypeName: "plan-reviewer"`, `Model: "inherit"` when UI is on `Neon XHigh` or on Gemini CLI).
+Before handing the plan off for implementation — and before asking the user how they want to execute it — run the **`plan-review`** skill (one-shot strictly read-only `gemini-4-neon-xhigh` `swarm` worker `plan-rev`, `workspace: "inherit"`, no `monitor`, immediate `kill` on completion).
 
 1. Run `plan-review` against the plan file you just wrote.
 2. Address every CRITICAL and IMPORTANT finding in the plan file directly. Do **not** re-run `plan-review` after fixing (one pass only).
@@ -164,7 +164,7 @@ When stopping for approval, offer the execution choice:
 
 **1. Peer-Pipeline Swarm (`/start` default, or `/start-small` for bounded changes)** - Spawns an isolated `gemini-4-neon-high` share-workspace implementer + `gemini-4-neon-xhigh` peer reviewers (`code-rev` + `sec-rev`; `~117k` 4-worker floor — never `claude-opus-5-5-high` unless explicitly requested by the user) + `gemini-4-hydrogen-low` stall monitor for hands-off Phases 4–9 (or `gemini-4-neon-medium` `impl` + `gemini-4-neon-xhigh` reviewers under `/start-small`)
 
-**2. Subagent-Driven (`subagent-driven-development`)** - Dispatches fresh `invoke_subagent` (`TypeName: "implementer"`, `Model: "inherit"`) per task/phase with Coordinator gates between tasks
+**2. Step-by-Step `swarm` (`subagent-driven-development`)** - Dispatches a fresh `swarm` `impl` worker (`gemini-4-neon-high`, `workspace: "share"`) per task/phase with Coordinator gates and one-shot `gemini-4-neon-xhigh` `swarm` reviews between tasks
 
 **Which approach?"**
 

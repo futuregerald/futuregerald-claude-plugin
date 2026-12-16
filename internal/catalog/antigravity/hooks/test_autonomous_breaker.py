@@ -1464,7 +1464,7 @@ class TestAutonomousBreaker(unittest.TestCase):
             data_7th = json.loads(res_7th.stdout)
             self.assertEqual(data_7th.get("decision"), "deny")
             self.assertIn("CIRCUIT BREAKER (Main-Session Code-Edit Cap)", data_7th.get("reason", ""))
-            self.assertIn("send this to an implementation helper agent via invoke_subagent", data_7th.get("reason", "").lower())
+            self.assertIn("send this to an implementation helper agent via swarm", data_7th.get("reason", "").lower())
             self.assertIn("6/6", data_7th.get("reason", ""))
 
     def test_h1_default_enforce_mode_denies_and_log_override_allows(self):
@@ -1876,13 +1876,13 @@ class TestAutonomousBreaker(unittest.TestCase):
             data_cmd = json.loads(res_cmd.stdout)
             self.assertEqual(data_cmd.get("decision"), "deny")
             self.assertIn("CIRCUIT BREAKER (Baton Block)", data_cmd.get("reason", ""))
-            self.assertIn('invoke_subagent(TypeName="self", Model="inherit")', data_cmd.get("reason", ""))
+            self.assertIn('swarm(action="add", name="orch-next", model="gemini-4-neon-high", workspace="inherit")', data_cmd.get("reason", ""))
 
             payload_sub = {
                 "conversationId": "test-baton-block",
                 "transcriptPath": str(t_path),
                 "stepIdx": 4,
-                "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "research", "Role": "researcher", "Prompt": "help"}}
+                "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "browser", "Prompt": "help"}}
             }
             res_sub = self.execute_breaker(payload_sub, env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir})
             self.assertEqual(res_sub.returncode, 0)
@@ -2130,7 +2130,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                 "conversationId": "test-baton-auth-warn",
                 "transcriptPath": str(t_path),
                 "stepIdx": 4,
-                "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "research", "Role": "worker", "Prompt": "go"}}
+                "toolCall": {"name": "swarm", "args": {"action": "add", "name": "worker", "model": "gemini-4-hydrogen-high", "brief": "go"}}
             }
             res_sub = self.execute_breaker(payload_sub, env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir})
             self.assertEqual(res_sub.returncode, 0)
@@ -2670,7 +2670,7 @@ class TestAutonomousBreaker(unittest.TestCase):
             self.assertEqual(res_blocked.returncode, 0)
             data_blocked = json.loads(res_blocked.stdout)
             self.assertEqual(data_blocked.get("decision"), "deny")
-            self.assertIn("send this to an implementation helper agent via invoke_subagent or swarm", data_blocked.get("reason", "").lower())
+            self.assertIn("send this to an implementation helper agent via swarm", data_blocked.get("reason", "").lower())
 
             steps.append({
                 "step_index": step_idx, "source": "MODEL", "type": "PLANNER_RESPONSE",
@@ -2797,7 +2797,7 @@ class TestAutonomousBreaker(unittest.TestCase):
             self.assertIn("CIRCUIT BREAKER (Main-Session Code-Edit Cap)", data.get("reason", ""))
 
             steps_coord = [
-                {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "@impl /start implement phase 1"},
+                {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "/start implement phase 1"},
                 {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "swarm", "args": {"action": "add", "name": "impl", "brief": "do work"}}]},
                 {"step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {"since": 0}}]},
             ]
@@ -3087,7 +3087,9 @@ class TestAutonomousBreaker(unittest.TestCase):
                 env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
             )
             self.assertEqual(res_second_tmp_write.returncode, 0)
-            self.assertEqual(res_second_tmp_write.stdout, "")
+            second_tmp_data = json.loads(res_second_tmp_write.stdout)
+            self.assertEqual(second_tmp_data.get("decision"), "deny")
+            self.assertIn("exceeds the +25k WIP unlock window", second_tmp_data.get("reason", ""))
 
             res_still_blocked = self.execute_breaker(
                 {
@@ -3195,6 +3197,7 @@ class TestAutonomousBreaker(unittest.TestCase):
             for exempt_call in (
                 {"name": "read_board", "args": {"since": 0}},
                 {"name": "post_message", "args": {"content": "[done] winding down"}},
+                {"name": "swarm_wait", "args": {"since": 0}},
                 {"name": "swarm", "args": {"action": "status"}},
                 {"name": "swarm", "args": {"action": "kill", "name": "impl"}},
                 {"name": "read_file", "args": {"Path": "/tmp/subagent-context-proj.md"}},
@@ -3212,7 +3215,6 @@ class TestAutonomousBreaker(unittest.TestCase):
                 self.assertEqual(res_exempt.stdout, "")
 
             for denied_call in (
-                {"name": "swarm_wait", "args": {"since": 0}},
                 {"name": "read_file", "args": {"Path": "/repo/app.go"}},
             ):
                 res_denied = self.execute_breaker(
@@ -3280,7 +3282,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                     "conversationId": "test-coord-nonswarm",
                     "transcriptPath": str(t_path),
                     "stepIdx": 3,
-                    "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "implementer", "Role": "impl", "Model": "inherit", "Prompt": "go"}},
+                    "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "inherit", "Prompt": "go"}},
                 },
                 env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
             )
@@ -3307,7 +3309,7 @@ class TestAutonomousBreaker(unittest.TestCase):
             self.assertEqual(res_tmp_read.stdout, "")
 
             for denied_call in (
-                {"name": "invoke_subagent", "args": {"TypeName": "implementer", "Role": "impl", "Model": "inherit", "Prompt": "go"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "inherit", "Prompt": "go"}},
                 {"name": "read_file", "args": {"Path": "/repo/app.go"}},
             ):
                 res_denied = self.execute_breaker(
@@ -3323,7 +3325,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                 denied_data = json.loads(res_denied.stdout)
                 self.assertEqual(denied_data.get("decision"), "deny")
                 self.assertIn("CIRCUIT BREAKER (Baton Block)", denied_data.get("reason", ""))
-                self.assertIn('invoke_subagent(TypeName="self", Model="inherit")', denied_data.get("reason", ""))
+                self.assertIn('swarm(action="add", name="orch-next", model="gemini-4-neon-high", workspace="inherit")', denied_data.get("reason", ""))
                 self.assertNotIn("Warn", denied_data.get("reason", ""))
 
     def test_phase8_review_fixes_ratchet_conflicting_paths_drive_rel_and_private_tmp(self):
@@ -4026,7 +4028,9 @@ class TestAutonomousBreaker(unittest.TestCase):
                 env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
             )
             self.assertEqual(res_second_write.returncode, 0)
-            self.assertEqual(res_second_write.stdout, "")
+            second_write_data = json.loads(res_second_write.stdout)
+            self.assertEqual(second_write_data.get("decision"), "deny")
+            self.assertIn("exceeds the +25k", second_write_data.get("reason", ""))
 
             res_exceeded = self.execute_breaker(
                 {
@@ -4078,14 +4082,14 @@ class TestAutonomousBreaker(unittest.TestCase):
                     "conversationId": "test-root-same-chat-relay",
                     "transcriptPath": str(t_path),
                     "stepIdx": 3,
-                    "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Child Orchestrator", "Model": "inherit", "Prompt": "run"}},
+                    "toolCall": {"name": "swarm", "args": {"action": "add", "name": "orch-next", "model": "gemini-4-neon-high", "workspace": "inherit", "brief": "run"}},
                 },
                 env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
             )
             warn_data = json.loads(res_warn.stdout)
             self.assertEqual(warn_data.get("decision"), "deny")
             self.assertIn("CIRCUIT BREAKER (Baton Warn)", warn_data.get("reason", ""))
-            self.assertIn('invoke_subagent(TypeName="self", Model="inherit")', warn_data.get("reason", ""))
+            self.assertIn('swarm(action="add", name="orch-next", model="gemini-4-neon-high", workspace="inherit")', warn_data.get("reason", ""))
             self.assertIn("SAME chat", warn_data.get("reason", ""))
             self.assertIn("450000", warn_data.get("reason", ""))
 
@@ -4097,14 +4101,14 @@ class TestAutonomousBreaker(unittest.TestCase):
                     "conversationId": "test-root-same-chat-relay",
                     "transcriptPath": str(t_path),
                     "stepIdx": 4,
-                    "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Child Orchestrator", "Model": "inherit", "Prompt": "run"}},
+                    "toolCall": {"name": "swarm", "args": {"action": "add", "name": "orch-next", "model": "gemini-4-neon-high", "workspace": "inherit", "brief": "run"}},
                 },
                 env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
             )
             block_data = json.loads(res_block.stdout)
             self.assertEqual(block_data.get("decision"), "deny")
             self.assertIn("CIRCUIT BREAKER (Baton Block)", block_data.get("reason", ""))
-            self.assertIn('invoke_subagent(TypeName="self", Model="inherit")', block_data.get("reason", ""))
+            self.assertIn('swarm(action="add", name="orch-next", model="gemini-4-neon-high", workspace="inherit")', block_data.get("reason", ""))
             self.assertIn("SAME chat", block_data.get("reason", ""))
 
             res_write = self.execute_breaker(
@@ -4124,7 +4128,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                     "conversationId": "test-root-same-chat-relay",
                     "transcriptPath": str(t_path),
                     "stepIdx": 6,
-                    "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Child Orchestrator", "Model": "inherit", "Prompt": "Ingest ACTIVE_CONTEXT.md"}},
+                    "toolCall": {"name": "swarm", "args": {"action": "add", "name": "orch-next", "model": "gemini-4-neon-high", "workspace": "inherit", "brief": "Ingest ACTIVE_CONTEXT.md"}},
                 },
                 env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
             )
@@ -4191,7 +4195,7 @@ class TestAutonomousBreaker(unittest.TestCase):
             self.assertEqual(res_cleanup_cmd.stdout, "")
 
             for denied_spawn_at_450k in (
-                {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Child Orchestrator", "Model": "inherit", "Prompt": "continue"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "inherit", "Prompt": "continue"}},
                 {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "brief": "go"}},
             ):
                 res_spawn_blk = self.execute_breaker(
@@ -4364,6 +4368,672 @@ class TestAutonomousBreaker(unittest.TestCase):
             )
             self.assertEqual(res_worker_460k.returncode, 0)
             self.assertEqual(res_worker_460k.stdout, "")
+
+    def test_swarm_only_policy_denies_non_builtin_and_flash_statelessly(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / "breaker.jsonl"
+            base_env = {"BREAKER_LOG_PATH": str(log_path), "BREAKER_STATE_DIR": tmpdir}
+
+            denied_subagent_calls = [
+                {"name": "invoke_subagent", "args": {"TypeName": "self", "Model": "inherit", "Prompt": "run"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "research", "Prompt": "find"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "planner", "Prompt": "plan"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "implementer", "Prompt": "code"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "plan-reviewer", "Prompt": "review"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "code-quality-reviewer", "Prompt": "review"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "security-reviewer", "Prompt": "review"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "sql-reviewer", "Prompt": "review"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "editor-pass-reviewer", "Prompt": "review"}},
+                {"name": "invoke_subagent", "args": {"TypeName": '"self"', "Model": '"inherit"'}},
+                {"name": "invoke_subagent", "args": {"typeName": "Planner"}},
+                {"name": "invoke_subagent", "args": {"type_name": " implementer "}},
+                {"name": "invoke_subagent", "args": {"Prompt": "missing type"}},
+                {"name": "invoke_subagent", "args": {"TypeName": ""}},
+                {"name": "invoke_subagent", "args": {"TypeName": "   "}},
+                {"name": "invoke_subagent", "args": {"TypeName": None}},
+                {"name": "invoke_subagent", "args": {"TypeName": 123}},
+                {"name": "invoke_subagent", "args": {"TypeName": ["browser"]}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "type_name": "self"}},
+            ]
+            for tc in denied_subagent_calls:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected deny for {tc}")
+                self.assertIn("Swarm-Only Policy", data.get("reason", ""))
+                self.assertIn("swarm", data.get("reason", "").lower())
+
+            denied_flash_builtin_calls = [
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "flash", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "flash_lite", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": '"browser"', "Model": '"flash"'}},
+                {"name": "invoke_subagent", "args": {"type_name": "BROWSER", "model": "FLASH_LITE"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "image-generator", "Model": "gemini-3.8-flash-low"}},
+            ]
+            for tc in denied_flash_builtin_calls:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected flash deny for {tc}")
+                self.assertIn("Swarm-Only Policy", data.get("reason", ""))
+                self.assertIn("inherit", data.get("reason", "").lower())
+
+            allowed_builtin_calls = [
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "inherit", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": '"Browser"', "Model": '"inherit"'}},
+                {"name": "invoke_subagent", "args": {"type_name": "image-generator", "Prompt": "draw"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "image-generator", "Model": "inherit"}},
+            ]
+            for tc in allowed_builtin_calls:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                self.assertEqual(res.stdout, "", f"expected allow for {tc}, got {res.stdout}")
+
+            denied_swarm_flash_calls = [
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": "gemini-3.8-flash-low", "brief": "read"}},
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": "flash", "brief": "read"}},
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": "flash_lite", "brief": "read"}},
+                {"name": "swarm", "args": {"Action": '"ADD"', "Model": '"gemini-3.8-flash-high"', "name": "scout", "brief": "read"}},
+                {"name": "swarm", "args": {"action": "model", "name": "scout", "model": "GEMINI-3.8-FLASH-LOW"}},
+            ]
+            for tc in denied_swarm_flash_calls:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected swarm flash deny for {tc}")
+                self.assertIn("Swarm-Only Policy", data.get("reason", ""))
+                self.assertIn("gemini-4-hydrogen-high", data.get("reason", ""))
+
+            allowed_swarm_calls = [
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": "gemini-4-hydrogen-high", "brief": "read"}},
+                {"name": "swarm", "args": {"action": "add", "name": "monitor", "model": "gemini-4-hydrogen-low", "brief": "watch"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "brief": "code"}},
+                {"name": "swarm", "args": {"action": "add", "name": "rev", "model": "gemini-4-neon-xhigh", "brief": "review"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl", "brief": "inherit default"}},
+                {"name": "swarm", "args": {"action": "model", "name": "impl", "model": "gemini-4-neon-medium"}},
+                {"name": "swarm", "args": {"action": "status"}},
+                {"name": "swarm", "args": {"action": "kill", "name": "scout"}},
+            ]
+            for tc in allowed_swarm_calls:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                self.assertEqual(res.stdout, "", f"expected allow for {tc}, got {res.stdout}")
+
+            res_off = self.execute_breaker(
+                {"stepIdx": 1, "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self"}}},
+                env={**base_env, "BREAKER_SWARM_ONLY_MODE": "off"},
+            )
+            self.assertEqual(res_off.returncode, 0)
+            self.assertEqual(res_off.stdout, "")
+
+            res_log = self.execute_breaker(
+                {"stepIdx": 1, "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self"}}},
+                env={**base_env, "BREAKER_SWARM_ONLY_MODE": "log"},
+            )
+            self.assertEqual(res_log.returncode, 0)
+            self.assertEqual(res_log.stdout, "")
+            with open(log_path, "r", encoding="utf-8") as f:
+                logged = [json.loads(line) for line in f if line.strip()]
+            self.assertTrue(any(e.get("rule") == "SWARM_ONLY" and e.get("mode") == "log" for e in logged))
+
+    def test_swarm_worker_350k_parity_active_context_kill_and_plan_wrapup(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            t_path = Path(tmpdir) / "orch_worker.jsonl"
+            steps = [
+                {
+                    "step_index": 0,
+                    "source": "SYSTEM",
+                    "type": "SYSTEM_MESSAGE",
+                    "content": "You have just started. Your assignment (recorded on the board as #4 for @orch_2): Run Phases 3.5-12",
+                },
+                {
+                    "step_index": 1,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 15000,
+                    "cache_read_tokens": 345000,
+                    "output_tokens": 500,
+                    "content": "orchestrating",
+                    "tool_calls": [{"name": "read_board", "args": {"since": 0}}],
+                },
+            ]
+            self.write_jsonl(t_path, steps)
+
+            real_plans_dir = Path(tmpdir) / "repo" / "docs" / "plans"
+            real_plans_dir.mkdir(parents=True, exist_ok=True)
+            repo_active_ctx = Path(tmpdir) / "repo" / "ACTIVE_CONTEXT.md"
+
+            for exempt_call in (
+                {"name": "swarm", "args": {"action": "kill", "name": "impl"}},
+                {"name": "swarm", "args": {"action": "status"}},
+                {"name": "write_file", "args": {"Path": str(real_plans_dir / "feat.md"), "Content": "plan"}},
+                {"name": "write_file", "args": {"Path": "PLAN.md", "Content": "plan"}},
+                {"name": "read_file", "args": {"Path": str(repo_active_ctx)}},
+                {"name": "post_message", "args": {"text": "@coordinator BATON_CONTINUE: ACTIVE_CONTEXT.md"}},
+            ):
+                res_ex = self.execute_breaker(
+                    {
+                        "conversationId": "test-orch-wrapup",
+                        "transcriptPath": str(t_path),
+                        "stepIdx": 3,
+                        "toolCall": exempt_call,
+                    },
+                    env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir, "BREAKER_DUP_MODE": "off"},
+                )
+                self.assertEqual(res_ex.returncode, 0)
+                self.assertEqual(res_ex.stdout, "", f"expected exempt at 350k for {exempt_call}, got {res_ex.stdout}")
+
+            res_still_blocked = self.execute_breaker(
+                {
+                    "conversationId": "test-orch-wrapup",
+                    "transcriptPath": str(t_path),
+                    "stepIdx": 4,
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": "git fetch /tmp/share HEAD"}},
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            self.assertEqual(res_still_blocked.returncode, 0)
+            blk_data = json.loads(res_still_blocked.stdout)
+            self.assertEqual(blk_data.get("decision"), "deny")
+            self.assertIn("Swarm Worker Context Cap", blk_data.get("reason", ""))
+
+            res_unlock = self.execute_breaker(
+                {
+                    "conversationId": "test-orch-wrapup",
+                    "transcriptPath": str(t_path),
+                    "stepIdx": 5,
+                    "toolCall": {"name": "write_file", "args": {"Path": str(repo_active_ctx), "Content": "snapshot"}},
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            self.assertEqual(res_unlock.returncode, 0)
+            self.assertEqual(res_unlock.stdout, "")
+
+            res_after_unlock = self.execute_breaker(
+                {
+                    "conversationId": "test-orch-wrapup",
+                    "transcriptPath": str(t_path),
+                    "stepIdx": 6,
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": "git fetch /tmp/share HEAD"}},
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            self.assertEqual(res_after_unlock.returncode, 0)
+            self.assertEqual(res_after_unlock.stdout, "")
+
+    def test_swarm_only_stringified_args_builtin_model_allowlist_and_swarm_flash_action_logging(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / "breaker.jsonl"
+            base_env = {"BREAKER_LOG_PATH": str(log_path), "BREAKER_STATE_DIR": tmpdir}
+
+            res_str_flash = self.execute_breaker(
+                {
+                    "stepIdx": 1,
+                    "toolCall": {
+                        "name": "swarm",
+                        "args": '{"action":"add","name":"scout","model":"gemini-3.8-flash-low","brief":"read"}',
+                    },
+                },
+                env=base_env,
+            )
+            self.assertEqual(res_str_flash.returncode, 0)
+            str_flash_data = json.loads(res_str_flash.stdout)
+            self.assertEqual(str_flash_data.get("decision"), "deny")
+            self.assertIn("Swarm-Only Policy", str_flash_data.get("reason", ""))
+
+            res_str_browser_ok = self.execute_breaker(
+                {
+                    "stepIdx": 1,
+                    "toolCall": {
+                        "name": "invoke_subagent",
+                        "args": '{"TypeName":"browser","Model":"inherit","Prompt":"open page"}',
+                    },
+                },
+                env=base_env,
+            )
+            self.assertEqual(res_str_browser_ok.returncode, 0)
+            self.assertEqual(res_str_browser_ok.stdout, "")
+
+            res_str_browser_omitted = self.execute_breaker(
+                {
+                    "stepIdx": 1,
+                    "toolCall": {
+                        "name": "invoke_subagent",
+                        "args": '{"TypeName":"browser","Prompt":"open page"}',
+                    },
+                },
+                env=base_env,
+            )
+            self.assertEqual(res_str_browser_omitted.returncode, 0)
+            self.assertEqual(res_str_browser_omitted.stdout, "")
+
+            res_str_self_deny = self.execute_breaker(
+                {
+                    "stepIdx": 1,
+                    "toolCall": {
+                        "name": "invoke_subagent",
+                        "args": '{"TypeName":"self","Prompt":"run"}',
+                    },
+                },
+                env=base_env,
+            )
+            self.assertEqual(res_str_self_deny.returncode, 0)
+            self.assertEqual(json.loads(res_str_self_deny.stdout).get("decision"), "deny")
+
+            denied_builtin_models = [
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "pro", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "gemini-4-neon-high", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": 123, "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": True, "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": ["inherit"], "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": {"name": "inherit"}, "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "image-generator", "Model": "pro", "Prompt": "draw"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "inherit", "model": "pro"}},
+                {"name": "invoke_subagent", "args": '{"TypeName":"browser","Model":"pro"}'},
+            ]
+            for tc in denied_builtin_models:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected deny for {tc}")
+                self.assertIn("Swarm-Only Policy", data.get("reason", ""))
+                self.assertIn("inherit", data.get("reason", "").lower())
+
+            allowed_builtin_models = [
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "   ", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": None, "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "inherit", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "image-generator", "Model": " INHERIT ", "Prompt": "draw"}},
+            ]
+            for tc in allowed_builtin_models:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                self.assertEqual(res.stdout, "", f"expected allow for {tc}, got {res.stdout}")
+
+            swarm_flash_cases = [
+                (
+                    {"name": "swarm", "args": {"model": "gemini-3.8-flash-low", "name": "scout"}},
+                    "swarm:unknown:flash",
+                ),
+                (
+                    {"name": "swarm", "args": {"action": "status", "model": "flash"}},
+                    "swarm:status:flash",
+                ),
+                (
+                    {"name": "swarm", "args": {"Action": "status", "action": "add", "model": "gemini-3.8-flash-low"}},
+                    "swarm:add:flash",
+                ),
+            ]
+            for tc, expected_target in swarm_flash_cases:
+                case_log = Path(tmpdir) / f"{expected_target.replace(':', '_')}.jsonl"
+                res = self.execute_breaker(
+                    {"stepIdx": 1, "toolCall": tc},
+                    env={"BREAKER_LOG_PATH": str(case_log), "BREAKER_STATE_DIR": tmpdir},
+                )
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected deny for {tc}")
+                entries = [json.loads(line) for line in case_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertEqual(entries[-1].get("target"), expected_target)
+
+    def test_orch_swarm_add_before_350k_stays_swarm_worker_and_post_25k_expiry_denies_md_writes(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            real_plans_dir = Path(tmpdir) / "repo" / "docs" / "plans"
+            real_plans_dir.mkdir(parents=True, exist_ok=True)
+            repo_active_ctx = Path(tmpdir) / "repo" / "ACTIVE_CONTEXT.md"
+
+            orch_variants = [
+                (
+                    "sys-orch",
+                    {
+                        "step_index": 0,
+                        "source": "SYSTEM",
+                        "type": "SYSTEM_MESSAGE",
+                        "content": "You have just started. Your assignment (recorded on the board as #4 for @orch): Run Phases 3.5-12",
+                    },
+                ),
+                (
+                    "user-orch",
+                    {
+                        "step_index": 0,
+                        "source": "USER_EXPLICIT",
+                        "type": "USER_INPUT",
+                        "content": "@orch Run Phases 3.5-12",
+                    },
+                ),
+            ]
+
+            for conv_name, first_step in orch_variants:
+                t_path = Path(tmpdir) / f"{conv_name}.jsonl"
+                steps = [
+                    first_step,
+                    {
+                        "step_index": 1,
+                        "source": "MODEL",
+                        "type": "PLANNER_RESPONSE",
+                        "input_tokens": 15000,
+                        "cache_read_tokens": 300000,
+                        "output_tokens": 500,
+                        "content": "spawning impl",
+                        "tool_calls": [
+                            {
+                                "name": "swarm",
+                                "args": {
+                                    "action": "add",
+                                    "name": "impl",
+                                    "model": "gemini-4-neon-high",
+                                    "workspace": "share",
+                                    "brief": "implement",
+                                },
+                            }
+                        ],
+                    },
+                ]
+                self.write_jsonl(t_path, steps)
+
+                res_315k = self.execute_breaker(
+                    {
+                        "conversationId": conv_name,
+                        "transcriptPath": str(t_path),
+                        "stepIdx": 3,
+                        "toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}},
+                    },
+                    env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+                )
+                self.assertEqual(res_315k.returncode, 0)
+                self.assertEqual(res_315k.stdout, "", f"{conv_name} should stay swarm worker and stay exempt at 315k")
+
+                steps[1]["cache_read_tokens"] = 345000
+                self.write_jsonl(t_path, steps)
+
+                res_355k_blk = self.execute_breaker(
+                    {
+                        "conversationId": conv_name,
+                        "transcriptPath": str(t_path),
+                        "stepIdx": 4,
+                        "toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}},
+                    },
+                    env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+                )
+                blk_data = json.loads(res_355k_blk.stdout)
+                self.assertEqual(blk_data.get("decision"), "deny")
+                self.assertIn("Swarm Worker Context Cap", blk_data.get("reason", ""))
+
+                res_unlock = self.execute_breaker(
+                    {
+                        "conversationId": conv_name,
+                        "transcriptPath": str(t_path),
+                        "stepIdx": 5,
+                        "toolCall": {"name": "write_file", "args": {"Path": str(repo_active_ctx), "Content": "snapshot"}},
+                    },
+                    env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+                )
+                self.assertEqual(res_unlock.returncode, 0)
+                self.assertEqual(res_unlock.stdout, "")
+
+                steps[1]["cache_read_tokens"] = 375000
+                self.write_jsonl(t_path, steps)
+
+                for denied_post_expiry in (
+                    {"name": "run_command", "args": {"CommandLine": "git status"}},
+                    {"name": "write_file", "args": {"Path": str(repo_active_ctx), "Content": "more edits"}},
+                    {"name": "edit_file", "args": {"Path": "/tmp/subagent-context-proj.md", "Target": "a", "Replacement": "b"}},
+                    {"name": "write_file", "args": {"Path": str(real_plans_dir / "feat.md"), "Content": "more plan"}},
+                    {"name": "write_file", "args": {"Path": "PLAN.md", "Content": "more plan"}},
+                ):
+                    res_exp = self.execute_breaker(
+                        {
+                            "conversationId": conv_name,
+                            "transcriptPath": str(t_path),
+                            "stepIdx": 6,
+                            "toolCall": denied_post_expiry,
+                        },
+                        env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+                    )
+                    self.assertEqual(res_exp.returncode, 0)
+                    exp_data = json.loads(res_exp.stdout)
+                    self.assertEqual(exp_data.get("decision"), "deny", f"{conv_name} should deny {denied_post_expiry} post-+25k")
+                    self.assertIn("exceeds the +25k WIP unlock window", exp_data.get("reason", ""))
+
+                for exempt_post_expiry in (
+                    {"name": "swarm", "args": {"Action": "KILL", "name": "impl"}},
+                    {"name": "swarm", "args": {"Action": "STATUS"}},
+                    {"name": "post_message", "args": {"text": "@coordinator BATON_CONTINUE: ACTIVE_CONTEXT.md"}},
+                ):
+                    res_ex = self.execute_breaker(
+                        {
+                            "conversationId": conv_name,
+                            "transcriptPath": str(t_path),
+                            "stepIdx": 7,
+                            "toolCall": exempt_post_expiry,
+                        },
+                        env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+                    )
+                    self.assertEqual(res_ex.returncode, 0)
+                    self.assertEqual(res_ex.stdout, "", f"{conv_name} should exempt {exempt_post_expiry} post-+25k")
+
+    def test_ancestor_symlink_containment_for_wrapup_and_unlock_paths(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            outside_dir = Path(tmpdir) / "outside_target"
+            (outside_dir / "sub").mkdir(parents=True, exist_ok=True)
+            (outside_dir / "plans").mkdir(parents=True, exist_ok=True)
+
+            evil_ancestor = Path(tmpdir) / "evil_ancestor"
+            evil_ancestor.symlink_to(outside_dir)
+
+            evil_docs_repo = Path(tmpdir) / "repo_docs_sym"
+            evil_docs_repo.mkdir(parents=True, exist_ok=True)
+            (evil_docs_repo / "docs").symlink_to(outside_dir)
+
+            fake_home = Path(tmpdir) / "fake_home"
+            real_dotfiles = Path(tmpdir) / "real_dotfiles"
+            (real_dotfiles / "handoffs").mkdir(parents=True, exist_ok=True)
+            (real_dotfiles / "antigravity" / "brain").mkdir(parents=True, exist_ok=True)
+            (real_dotfiles / "handoffs" / "evil_proj").symlink_to(outside_dir)
+            (real_dotfiles / "antigravity" / "brain" / "evil_conv").symlink_to(outside_dir)
+            fake_home.mkdir(parents=True, exist_ok=True)
+            (fake_home / ".gemini").symlink_to(real_dotfiles)
+
+            worker_path = Path(tmpdir) / "symlink_worker.jsonl"
+            self.write_jsonl(
+                worker_path,
+                [
+                    {
+                        "step_index": 0,
+                        "source": "SYSTEM",
+                        "type": "SYSTEM_MESSAGE",
+                        "content": "You have just started. Your assignment (recorded on the board as #2 for @orch): work",
+                    },
+                    {
+                        "step_index": 1,
+                        "source": "MODEL",
+                        "type": "PLANNER_RESPONSE",
+                        "input_tokens": 15000,
+                        "cache_read_tokens": 345000,
+                        "output_tokens": 500,
+                        "content": "wrapping up",
+                        "tool_calls": [{"name": "read_board", "args": {"since": 0}}],
+                    },
+                ],
+            )
+
+            env_fake_home = {"HOME": str(fake_home), "BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir}
+            for escaped_path in (
+                str(evil_ancestor / "sub" / "ACTIVE_CONTEXT.md"),
+                str(evil_ancestor / "sub" / "PLAN.md"),
+                str(evil_ancestor / "sub" / "subagent-context.md"),
+                str(evil_ancestor / "sub" / "handoff.md"),
+                str(evil_docs_repo / "docs" / "plans" / "feat.md"),
+                "~/.gemini/handoffs/evil_proj/ACTIVE_CONTEXT.md",
+                "~/.gemini/antigravity/brain/evil_conv/summary.md",
+            ):
+                res_esc = self.execute_breaker(
+                    {
+                        "conversationId": "test-ancestor-symlink",
+                        "transcriptPath": str(worker_path),
+                        "stepIdx": 3,
+                        "toolCall": {"name": "write_file", "args": {"Path": escaped_path, "Content": "clobber"}},
+                    },
+                    env=env_fake_home,
+                )
+                self.assertEqual(res_esc.returncode, 0)
+                esc_data = json.loads(res_esc.stdout)
+                self.assertEqual(esc_data.get("decision"), "deny", f"expected ancestor symlink deny for {escaped_path}")
+
+            res_legit_dotfiles = self.execute_breaker(
+                {
+                    "conversationId": "test-ancestor-symlink",
+                    "transcriptPath": str(worker_path),
+                    "stepIdx": 4,
+                    "toolCall": {
+                        "name": "write_file",
+                        "args": {"Path": "~/.gemini/handoffs/legit/ACTIVE_CONTEXT.md", "Content": "ok"},
+                    },
+                },
+                env=env_fake_home,
+            )
+            self.assertEqual(res_legit_dotfiles.returncode, 0)
+            self.assertEqual(res_legit_dotfiles.stdout, "")
+
+    def test_root_swarm_wait_below_450k_and_denied_at_450k_plus_mixed_case_swarm_action(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root_path = Path(tmpdir) / "root_swarm_wait.jsonl"
+            steps = [
+                {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "/start build feature"},
+                {
+                    "step_index": 1,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 15000,
+                    "cache_read_tokens": 300000,
+                    "output_tokens": 500,
+                    "content": "spawning",
+                    "tool_calls": [{"name": "read_file", "args": {"Path": "/tmp/plan.md"}}],
+                },
+            ]
+            self.write_jsonl(root_path, steps)
+
+            res_mixed_warn = self.execute_breaker(
+                {
+                    "conversationId": "test-root-mixed-action",
+                    "transcriptPath": str(root_path),
+                    "stepIdx": 3,
+                    "toolCall": {
+                        "name": "swarm",
+                        "args": {"Action": "ADD", "name": "orch", "model": "gemini-4-neon-high", "brief": "run"},
+                    },
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            warn_data = json.loads(res_mixed_warn.stdout)
+            self.assertEqual(warn_data.get("decision"), "deny")
+            self.assertIn("Baton Warn", warn_data.get("reason", ""))
+
+            steps.append(
+                {
+                    "step_index": 2,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 15000,
+                    "cache_read_tokens": 300000,
+                    "output_tokens": 500,
+                    "content": "spawned orch",
+                    "tool_calls": [
+                        {
+                            "name": "swarm",
+                            "args": {"Action": "ADD", "name": "orch", "model": "gemini-4-neon-high", "brief": "run"},
+                        }
+                    ],
+                }
+            )
+
+            for mid_cache in (300000, 345000, 430000):
+                steps[2]["cache_read_tokens"] = mid_cache
+                self.write_jsonl(root_path, steps)
+                res_wait_ok = self.execute_breaker(
+                    {
+                        "conversationId": "test-root-swarm-wait",
+                        "transcriptPath": str(root_path),
+                        "stepIdx": 4,
+                        "toolCall": {"name": "swarm_wait", "args": {"since": 5}},
+                    },
+                    env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+                )
+                self.assertEqual(res_wait_ok.returncode, 0)
+                self.assertEqual(res_wait_ok.stdout, "", f"expected Root swarm_wait allowed at cache={mid_cache}")
+
+            steps[2]["cache_read_tokens"] = 345000
+            self.write_jsonl(root_path, steps)
+            res_mixed_kill = self.execute_breaker(
+                {
+                    "conversationId": "test-root-swarm-wait",
+                    "transcriptPath": str(root_path),
+                    "stepIdx": 5,
+                    "toolCall": {"name": "swarm", "args": {"Action": "KILL", "name": "orch"}},
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            self.assertEqual(res_mixed_kill.returncode, 0)
+            self.assertEqual(res_mixed_kill.stdout, "")
+
+            res_spoof_cleanup = self.execute_breaker(
+                {
+                    "conversationId": "test-root-swarm-wait",
+                    "transcriptPath": str(root_path),
+                    "stepIdx": 5,
+                    "toolCall": {"name": "swarm", "args": {"action": "add", "Action": "kill", "name": "orch"}},
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            self.assertEqual(json.loads(res_spoof_cleanup.stdout).get("decision"), "deny")
+
+            steps[2]["cache_read_tokens"] = 440000
+            self.write_jsonl(root_path, steps)
+            res_wait_450k = self.execute_breaker(
+                {
+                    "conversationId": "test-root-swarm-wait",
+                    "transcriptPath": str(root_path),
+                    "stepIdx": 6,
+                    "toolCall": {"name": "swarm_wait", "args": {"since": 5}},
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            wait_450k_data = json.loads(res_wait_450k.stdout)
+            self.assertEqual(wait_450k_data.get("decision"), "deny")
+            self.assertIn("450000", wait_450k_data.get("reason", ""))
+
+            res_unlock_450k = self.execute_breaker(
+                {
+                    "conversationId": "test-root-swarm-wait",
+                    "transcriptPath": str(root_path),
+                    "stepIdx": 7,
+                    "toolCall": {
+                        "name": "write_file",
+                        "args": {"Path": "~/.gemini/handoffs/proj/2026-11-18-ACTIVE_CONTEXT.md", "Content": "final"},
+                    },
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            self.assertEqual(res_unlock_450k.stdout, "")
+
+            res_mixed_add_450k = self.execute_breaker(
+                {
+                    "conversationId": "test-root-swarm-wait",
+                    "transcriptPath": str(root_path),
+                    "stepIdx": 8,
+                    "toolCall": {
+                        "name": "swarm",
+                        "args": {"Action": "ADD", "name": "orch-2", "model": "gemini-4-neon-high", "brief": "go"},
+                    },
+                },
+                env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
+            )
+            mixed_add_data = json.loads(res_mixed_add_450k.stdout)
+            self.assertEqual(mixed_add_data.get("decision"), "deny")
+            self.assertIn("450000", mixed_add_data.get("reason", ""))
 
 if __name__ == "__main__":
     unittest.main()

@@ -111,11 +111,84 @@ def _is_safe_leaf_md_path(raw_path: str) -> tuple[bool, str, str]:
         return False, "", ""
     return True, low, expanded
 
+def _is_contained_in_dir(real_target: str, expected_dir: str) -> bool:
+    try:
+        norm_target = os.path.normpath(real_target)
+        norm_dir = os.path.normpath(expected_dir)
+        return os.path.commonpath([norm_target, norm_dir]) == norm_dir and norm_target != norm_dir
+    except ValueError:
+        return False
+
+def _trusted_symlink_roots() -> list[str]:
+    roots = [
+        os.path.abspath(os.getcwd()),
+        os.path.abspath(os.path.expanduser("~")),
+        os.path.abspath(tempfile.gettempdir()),
+        "/tmp",
+        "/private/tmp",
+        "/var",
+        "/private/var",
+    ]
+    uniq = []
+    for r in roots:
+        norm_r = os.path.normpath(r)
+        if norm_r not in uniq:
+            uniq.append(norm_r)
+    return uniq
+
+def _has_symlink_below_root(abs_path: str, stop_root: str) -> bool:
+    cur = os.path.normpath(abs_path)
+    stop = os.path.normpath(stop_root)
+    while True:
+        if cur == stop:
+            return False
+        if os.path.islink(cur):
+            return True
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return False
+        cur = parent
+
+def _has_symlink_component(expanded: str, extra_roots: tuple[str, ...] = ()) -> bool:
+    if not expanded:
+        return False
+    abs_path = os.path.abspath(expanded)
+    roots = _trusted_symlink_roots()
+    for er in extra_roots:
+        if er:
+            norm_er = os.path.normpath(os.path.abspath(er))
+            if norm_er not in roots:
+                roots.append(norm_er)
+    best_root = None
+    for r in roots:
+        try:
+            if os.path.commonpath([abs_path, r]) == r:
+                if best_root is None or len(r) > len(best_root):
+                    best_root = r
+        except ValueError:
+            continue
+    if best_root is None:
+        best_root = os.path.sep
+    return _has_symlink_below_root(abs_path, best_root)
+
 def _is_active_context_md_path(raw_path: str) -> bool:
-    ok, low, _ = _is_safe_leaf_md_path(raw_path)
+    ok, low, expanded = _is_safe_leaf_md_path(raw_path)
     if not ok:
         return False
-    return low == "active_context.md" or low.endswith("/active_context.md") or low.endswith("-active_context.md")
+    if not (low == "active_context.md" or low.endswith("/active_context.md") or low.endswith("-active_context.md")):
+        return False
+    p = re.sub(r"^[a-z]:/", "/", low)
+    if p.startswith("~/"):
+        p = "/" + p
+    if "/.gemini/antigravity/brain/" in p or "/.gemini/handoffs/" in p:
+        return _is_temp_or_brain_md_path(raw_path)
+    if expanded:
+        if _has_symlink_component(expanded):
+            return False
+        abs_exp = os.path.abspath(expanded)
+        if not _is_contained_in_dir(os.path.realpath(abs_exp), os.path.realpath(os.path.dirname(abs_exp))):
+            return False
+    return True
 
 def _is_temp_or_brain_md_path(raw_path: str) -> bool:
     ok, low, expanded = _is_safe_leaf_md_path(raw_path)
@@ -127,6 +200,20 @@ def _is_temp_or_brain_md_path(raw_path: str) -> bool:
     if not p.startswith("/"):
         return False
     if "/.gemini/antigravity/brain/" in p or "/.gemini/handoffs/" in p:
+        if not expanded:
+            return True
+        home_gemini = os.path.abspath(os.path.expanduser("~/.gemini"))
+        real_gemini = os.path.realpath(home_gemini)
+        real_target = os.path.realpath(expanded)
+        expected_dir = (
+            os.path.join(real_gemini, "antigravity", "brain")
+            if "/.gemini/antigravity/brain/" in p
+            else os.path.join(real_gemini, "handoffs")
+        )
+        if not _is_contained_in_dir(real_target, expected_dir):
+            return False
+        if _has_symlink_below_root(os.path.abspath(expanded), home_gemini):
+            return False
         return True
     sys_tmp_raw = tempfile.gettempdir()
     sys_tmp_norm = _normalize_tool_path(sys_tmp_raw)
@@ -139,20 +226,26 @@ def _is_temp_or_brain_md_path(raw_path: str) -> bool:
         p.startswith(sys_tmp_base + "/") or p.startswith("/private" + sys_tmp_base + "/")
     ):
         matched_temp = True
-    elif "/appdata/local/temp/" in p:
+    elif (not expanded or os.name == "nt") and "/appdata/local/temp/" in p:
         matched_temp = True
     if not matched_temp:
         return False
     if expanded:
-        resolved_p = Path(expanded).resolve(strict=False).as_posix().lower()
-        resolved_sys_tmp = Path(sys_tmp_raw).resolve(strict=False).as_posix().lower().rstrip("/")
+        if _has_symlink_component(expanded):
+            return False
+        real_target = os.path.realpath(expanded)
+        resolved_p = Path(real_target).as_posix().lower()
+        resolved_sys_tmp = os.path.realpath(sys_tmp_raw)
         in_resolved_temp = (
-            resolved_p.startswith(("/tmp/", "/private/tmp/", "/temp/"))
+            _is_contained_in_dir(real_target, os.path.realpath("/tmp"))
+            or _is_contained_in_dir(real_target, "/tmp")
+            or _is_contained_in_dir(real_target, "/private/tmp")
+            or _is_contained_in_dir(real_target, "/temp")
+            or _is_contained_in_dir(real_target, resolved_sys_tmp)
             or (bool(sys_tmp_base) and sys_tmp_base != "/" and (
                 resolved_p.startswith(sys_tmp_base + "/") or resolved_p.startswith("/private" + sys_tmp_base + "/")
             ))
-            or (bool(resolved_sys_tmp) and resolved_sys_tmp != "/" and resolved_p.startswith(resolved_sys_tmp + "/"))
-            or "/appdata/local/temp/" in resolved_p
+            or (os.name == "nt" and "/appdata/local/temp/" in resolved_p)
         )
         if not in_resolved_temp:
             return False
@@ -161,9 +254,17 @@ def _is_temp_or_brain_md_path(raw_path: str) -> bool:
 def _is_h2_handoff_path(raw_path: str) -> bool:
     if _is_temp_or_brain_md_path(raw_path):
         return True
-    ok, low, _ = _is_safe_leaf_md_path(raw_path)
+    ok, low, expanded = _is_safe_leaf_md_path(raw_path)
     if not ok:
         return False
+    p = re.sub(r"^[a-z]:/", "/", low)
+    if p.startswith("~/"):
+        p = "/" + p
+    if expanded:
+        if p.startswith(("/tmp/", "/private/tmp/", "/temp/")) or "/.gemini/antigravity/brain/" in p or "/.gemini/handoffs/" in p:
+            return False
+        if _has_symlink_component(expanded):
+            return False
     if "handoff" in low:
         return True
     if "/brain/" in low:
@@ -171,7 +272,7 @@ def _is_h2_handoff_path(raw_path: str) -> bool:
     return False
 
 def _is_subagent_unlock_md_path(raw_path: str) -> bool:
-    ok, low, expanded = _is_safe_leaf_md_path(raw_path)
+    ok, low, _ = _is_safe_leaf_md_path(raw_path)
     if not ok:
         return False
     if re.search(r"(^|/)docs/plans/[^/]+\.md$", low):
@@ -179,8 +280,6 @@ def _is_subagent_unlock_md_path(raw_path: str) -> bool:
     if _is_temp_or_brain_md_path(raw_path):
         return True
     if _is_active_context_md_path(raw_path):
-        if expanded and os.path.islink(os.path.dirname(expanded)):
-            return False
         return True
     return False
 
@@ -189,12 +288,26 @@ def _is_subagent_wrapup_md_path(raw_path: str) -> bool:
     if not ok:
         return False
     if re.search(r"(^|/)docs/plans/[^/]+\.md$", low):
-        if expanded and os.path.islink(os.path.dirname(expanded)):
-            return False
+        if expanded:
+            if _has_symlink_component(expanded):
+                return False
+            abs_exp = os.path.abspath(expanded)
+            plans_dir = os.path.dirname(abs_exp)
+            docs_dir = os.path.dirname(plans_dir)
+            parent_root = os.path.dirname(docs_dir)
+            expected_plans = os.path.join(os.path.realpath(parent_root), "docs", "plans")
+            if not _is_contained_in_dir(os.path.realpath(abs_exp), expected_plans):
+                return False
         return True
     if _is_h2_handoff_path(raw_path):
         return True
     if posixpath.basename(low) == "plan.md":
+        if expanded:
+            if _has_symlink_component(expanded):
+                return False
+            abs_exp = os.path.abspath(expanded)
+            if not _is_contained_in_dir(os.path.realpath(abs_exp), os.path.realpath(os.path.dirname(abs_exp))):
+                return False
         return True
     return False
 
@@ -239,10 +352,10 @@ def check_and_handle_trigger(rule, target, reason, tool_name, step_idx, conv_id,
     return True
 
 def canonicalize_call(name, args):
-    if not isinstance(args, dict):
-        args = {}
-    cleaned_args = {k: v for k, v in args.items() if k not in STRIP_KEYS}
-    decoded = decode_json_strings(cleaned_args)
+    decoded_top = decode_json_strings(args)
+    if not isinstance(decoded_top, dict):
+        decoded_top = {}
+    decoded = {k: v for k, v in decoded_top.items() if k not in STRIP_KEYS}
     canon_name = name
     canon_args = {}
     if canon_name in ("read_file", "view_file"):
@@ -325,6 +438,155 @@ def effective_tool_calls(step, is_last_planner_step, step_idx, in_c_name, in_c_a
                 return t_calls[:-1]
     return t_calls
 
+BUILTIN_SUBAGENT_TYPES = ("browser", "image-generator")
+
+def _contains_flash_model(val) -> bool:
+    if isinstance(val, str):
+        return "flash" in val.strip().lower()
+    if isinstance(val, list):
+        return any(_contains_flash_model(item) for item in val)
+    if isinstance(val, dict):
+        return any(_contains_flash_model(item) for item in val.values())
+    return False
+
+def _is_allowed_builtin_model(val) -> bool:
+    if val is None:
+        return True
+    if isinstance(val, str):
+        return val.strip().lower() in ("", "inherit")
+    return False
+
+def _normalized_swarm_actions(args) -> list[str]:
+    if not isinstance(args, dict):
+        return []
+    return [
+        v.strip().lower()
+        for k, v in args.items()
+        if str(k).strip().lower() == "action" and isinstance(v, str) and v.strip()
+    ]
+
+def _is_swarm_cleanup_action(args) -> bool:
+    if not isinstance(args, dict):
+        return False
+    raw_vals = [v for k, v in args.items() if str(k).strip().lower() == "action"]
+    if not raw_vals:
+        return False
+    return all(isinstance(v, str) and v.strip().lower() in ("status", "kill") for v in raw_vals)
+
+def _check_swarm_only_policy(tool_name, tool_args, step_idx, conv_id, collector=None, stop_on_enforce=True):
+    if tool_name not in ("invoke_subagent", "swarm"):
+        return
+    decoded_args = decode_json_strings(tool_args)
+    if not isinstance(decoded_args, dict):
+        decoded_args = {}
+    if tool_name == "invoke_subagent":
+        raw_type_vals = [
+            v for k, v in decoded_args.items()
+            if str(k).strip().lower() in ("typename", "type_name")
+        ]
+        raw_model_vals = [
+            v for k, v in decoded_args.items()
+            if str(k).strip().lower() == "model"
+        ]
+        if not raw_type_vals or any(not isinstance(v, str) or not v.strip() for v in raw_type_vals):
+            reason = (
+                "CIRCUIT BREAKER (Swarm-Only Policy): invoke_subagent requires a valid built-in TypeName "
+                "('browser' or 'image-generator'). Use swarm{action: \"add\", name: \"<role>\", "
+                "model: \"gemini-4-hydrogen-high\" | \"gemini-4-hydrogen-low\" | \"gemini-4-neon-*\", "
+                "workspace: \"inherit\" | \"share\", brief: \"...\"} for all other agents."
+            )
+            check_and_handle_trigger(
+                "SWARM_ONLY",
+                "invoke_subagent:missing_type_name",
+                reason,
+                tool_name,
+                step_idx,
+                conv_id,
+                False,
+                collector=collector,
+                stop_on_enforce=stop_on_enforce,
+            )
+            return
+        type_vals = [v.strip().lower() for v in raw_type_vals]
+        non_builtin = [t for t in type_vals if t not in BUILTIN_SUBAGENT_TYPES]
+        if non_builtin:
+            reason = (
+                f"CIRCUIT BREAKER (Swarm-Only Policy): invoke_subagent(TypeName=\"{non_builtin[0]}\") is blocked in Antigravity. "
+                "Use swarm{action: \"add\", name: \"<role>\", model: \"gemini-4-hydrogen-high\" | \"gemini-4-hydrogen-low\" | "
+                "\"gemini-4-neon-high\" | \"gemini-4-neon-medium\" | \"gemini-4-neon-xhigh\", workspace: \"inherit\" | \"share\", "
+                "brief: \"...\"} instead (only built-in 'browser' and 'image-generator' may use invoke_subagent, and never with flash/flash_lite)."
+            )
+            check_and_handle_trigger(
+                "SWARM_ONLY",
+                f"invoke_subagent:{non_builtin[0]}",
+                reason,
+                tool_name,
+                step_idx,
+                conv_id,
+                False,
+                collector=collector,
+                stop_on_enforce=stop_on_enforce,
+            )
+            return
+        disallowed_models = [v for v in raw_model_vals if not _is_allowed_builtin_model(v)]
+        if disallowed_models:
+            has_flash = any(_contains_flash_model(v) for v in disallowed_models)
+            if has_flash:
+                reason = (
+                    f"CIRCUIT BREAKER (Swarm-Only Policy): Flash models are forbidden in Antigravity. "
+                    f"For built-in invoke_subagent(TypeName=\"{type_vals[0]}\"), omit Model or pass Model=\"inherit\" "
+                    "(never \"flash\" or \"flash_lite\"). For all other agents, use swarm with gemini-4-hydrogen-high, "
+                    "gemini-4-hydrogen-low, or gemini-4-neon-*."
+                )
+                target = f"invoke_subagent:{type_vals[0]}:flash"
+            else:
+                reason = (
+                    f"CIRCUIT BREAKER (Swarm-Only Policy): Explicit Model override is forbidden for built-in "
+                    f"invoke_subagent(TypeName=\"{type_vals[0]}\"). Omit Model or pass Model=\"inherit\" "
+                    "(never \"pro\", \"flash\", \"flash_lite\", or non-string values). For all other agents, "
+                    "use swarm with gemini-4-hydrogen-high, gemini-4-hydrogen-low, or gemini-4-neon-*."
+                )
+                target = f"invoke_subagent:{type_vals[0]}:model"
+            check_and_handle_trigger(
+                "SWARM_ONLY",
+                target,
+                reason,
+                tool_name,
+                step_idx,
+                conv_id,
+                False,
+                collector=collector,
+                stop_on_enforce=stop_on_enforce,
+            )
+            return
+    elif tool_name == "swarm":
+        action_vals = _normalized_swarm_actions(decoded_args)
+        raw_model_vals = [
+            v for k, v in decoded_args.items()
+            if str(k).strip().lower() == "model"
+        ]
+        if any(_contains_flash_model(v) for v in raw_model_vals):
+            matched_action = next(
+                (a for a in action_vals if a in ("add", "model")),
+                action_vals[0] if action_vals else "unknown",
+            )
+            reason = (
+                "CIRCUIT BREAKER (Swarm-Only Policy): Flash models are forbidden in Antigravity swarm workers. "
+                "Use Hydrogen (\"gemini-4-hydrogen-high\" or \"gemini-4-hydrogen-low\") instead of Flash, "
+                "or \"gemini-4-neon-*\" for coding and review."
+            )
+            check_and_handle_trigger(
+                "SWARM_ONLY",
+                f"swarm:{matched_action}:flash",
+                reason,
+                tool_name,
+                step_idx,
+                conv_id,
+                False,
+                collector=collector,
+                stop_on_enforce=stop_on_enforce,
+            )
+
 def _run_breaker(payload, stop_on_enforce=True, collector=None):
     passthrough_out = os.environ.get("BREAKER_PASSTHROUGH_OUT", "")
     if os.environ.get("BREAKER_DISABLED") == "1":
@@ -345,11 +607,13 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
     if not isinstance(tool_call, dict):
         tool_call = {}
     tool_name = tool_call.get("name", "")
-    tool_args = tool_call.get("args")
+    tool_args = decode_json_strings(tool_call.get("args"))
     if not isinstance(tool_args, dict):
         tool_args = {}
     conv_id = extract_conversation_id(payload)
     state_dir = os.environ.get("BREAKER_STATE_DIR", "~/.gemini/state")
+
+    _check_swarm_only_policy(tool_name, tool_args, step_idx, conv_id, collector=collector, stop_on_enforce=stop_on_enforce)
 
     t_path_str = payload.get("transcriptPath")
     if not t_path_str:
@@ -537,11 +801,15 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
 
     if is_swarm_worker:
         if baton_block_tokens > 0 and estimate >= baton_block_tokens:
+            handoff_at_estimate = baton_state.get("handoff_at_estimate")
+            is_worker_unlocked = (handoff_at_estimate is not None and estimate <= handoff_at_estimate + 25000)
+            within_unlock_or_initial = (handoff_at_estimate is None or is_worker_unlocked)
             if (
-                tool_name in ("write_file", "write_to_file", "edit_file", "replace_file_content")
-                and _all_tool_paths_match(tool_args, _is_temp_or_brain_md_path)
+                within_unlock_or_initial
+                and tool_name in ("write_file", "write_to_file", "edit_file", "replace_file_content")
+                and _all_tool_paths_match(tool_args, _is_subagent_unlock_md_path)
             ):
-                if baton_state.get("handoff_at_estimate") is None:
+                if handoff_at_estimate is None:
                     baton_state["handoff_at_estimate"] = estimate
                     save_baton_state(conv_id, baton_state, state_dir=state_dir)
                 if stop_on_enforce:
@@ -550,14 +818,22 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
                     sys.exit(0)
                 return collector or []
 
-            handoff_at_estimate = baton_state.get("handoff_at_estimate")
-            is_worker_unlocked = (handoff_at_estimate is not None and estimate <= handoff_at_estimate + 25000)
             if not is_worker_unlocked:
+                is_worker_wrapup_write = (
+                    handoff_at_estimate is None
+                    and tool_name in ("write_file", "write_to_file", "edit_file", "replace_file_content")
+                    and _all_tool_paths_match(tool_args, _is_subagent_wrapup_md_path)
+                )
+                is_worker_context_read = (
+                    tool_name in ("read_file", "view_file")
+                    and _all_tool_paths_match(tool_args, _is_subagent_unlock_md_path)
+                )
                 is_worker_exempt = (
                     in_c_name in ("post_message", "read_board", "swarm_wait", "send_message")
-                    or (in_c_name == "swarm" and in_c_args.get("action") == "status")
+                    or (in_c_name == "swarm" and _is_swarm_cleanup_action(in_c_args))
                     or (tool_name == "manage_task" and in_c_args.get("Action") in ("kill", "list", "status"))
-                    or (tool_name in ("read_file", "view_file") and _all_tool_paths_match(tool_args, _is_temp_or_brain_md_path))
+                    or is_worker_wrapup_write
+                    or is_worker_context_read
                 )
                 if not is_worker_exempt:
                     target = f"worker_estimate:{estimate}/{baton_block_tokens}"
@@ -566,22 +842,28 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
                             f"CIRCUIT BREAKER (Swarm Worker Context Cap): Context estimate {estimate} >= {baton_block_tokens} in swarm worker. "
                             "Read-only reviewers/monitors: immediately call post_message (@coordinator [blocked] context-cap). "
                             "Share-workspace implementers: call write_file or edit_file (not run_command) on /tmp/subagent-context-*.md first "
-                            "to unlock +25k tokens, commit WIP, then call post_message (@coordinator [blocked] context-cap SHARE_ROOT=<path> SHA=<sha>)."
+                            "to unlock +25k tokens, commit WIP, then call post_message (@coordinator [blocked] context-cap SHARE_ROOT=<path> SHA=<sha>). "
+                            "Child Orchestrators/planners: write ACTIVE_CONTEXT.md (unlocks +25k tokens to git fetch/verify and swarm kill child workers) "
+                            "or PLAN.md / docs/plans/*.md, then call post_message (@coordinator BATON_CONTINUE: <path>)."
                         )
                     else:
                         reason = (
                             f"CIRCUIT BREAKER (Swarm Worker Context Cap): Context estimate {estimate} exceeds the +25k WIP unlock window "
-                            f"(handoff at {handoff_at_estimate}). Immediately call post_message (@coordinator [blocked] context-cap) "
-                            "without further edits or commands."
+                            f"(handoff at {handoff_at_estimate}). Immediately swarm kill any remaining child workers and call post_message "
+                            "(@coordinator [blocked] context-cap or @coordinator BATON_CONTINUE: <path>) without further edits or commands."
                         )
                     check_and_handle_trigger("BATON", target, reason, tool_name, step_idx, conv_id, is_subagent, collector=collector, stop_on_enforce=stop_on_enforce)
     elif is_subagent:
         if subagent_token_cap > 0 and estimate >= subagent_token_cap:
+            handoff_at_estimate = baton_state.get("handoff_at_estimate")
+            is_subagent_unlocked = (handoff_at_estimate is not None and estimate <= handoff_at_estimate + 25000)
+            within_sub_unlock_or_initial = (handoff_at_estimate is None or is_subagent_unlocked)
             if (
-                tool_name in ("write_file", "write_to_file", "edit_file", "replace_file_content")
+                within_sub_unlock_or_initial
+                and tool_name in ("write_file", "write_to_file", "edit_file", "replace_file_content")
                 and _all_tool_paths_match(tool_args, _is_subagent_unlock_md_path)
             ):
-                if baton_state.get("handoff_at_estimate") is None:
+                if handoff_at_estimate is None:
                     baton_state["handoff_at_estimate"] = estimate
                     save_baton_state(conv_id, baton_state, state_dir=state_dir)
                 if stop_on_enforce:
@@ -590,10 +872,9 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
                     sys.exit(0)
                 return collector or []
 
-            handoff_at_estimate = baton_state.get("handoff_at_estimate")
-            is_subagent_unlocked = (handoff_at_estimate is not None and estimate <= handoff_at_estimate + 25000)
             is_subagent_wrapup_write = (
-                tool_name in ("write_file", "write_to_file", "edit_file", "replace_file_content")
+                handoff_at_estimate is None
+                and tool_name in ("write_file", "write_to_file", "edit_file", "replace_file_content")
                 and _all_tool_paths_match(tool_args, _is_subagent_wrapup_md_path)
             )
             is_subagent_context_read = (
@@ -603,7 +884,7 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
             is_subagent_exempt = (
                 tool_name in ("send_message", "post_message", "read_board", "swarm_wait")
                 or in_c_name in ("send_message", "post_message", "read_board", "swarm_wait")
-                or (in_c_name == "swarm" and in_c_args.get("action") in ("status", "kill"))
+                or (in_c_name == "swarm" and _is_swarm_cleanup_action(in_c_args))
                 or (tool_name == "manage_task" and in_c_args.get("Action") in ("kill", "list", "status"))
                 or is_subagent_wrapup_write
                 or is_subagent_context_read
@@ -646,10 +927,13 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
         is_active_context_read = (tool_name in ("read_file", "view_file") and is_active_context_path)
         is_context_md_read = (tool_name in ("read_file", "view_file") and _all_tool_paths_match(tool_args, _is_temp_or_brain_md_path))
         is_swarm_cleanup = (
-            (in_c_name == "swarm" and in_c_args.get("action") in ("kill", "status"))
+            (in_c_name == "swarm" and _is_swarm_cleanup_action(in_c_args))
             or in_c_name in ("read_board", "post_message")
         )
-        is_delegation_spawn = (tool_name == "invoke_subagent" or (in_c_name == "swarm" and in_c_args.get("action") == "add"))
+        is_delegation_spawn = (
+            tool_name == "invoke_subagent"
+            or (in_c_name == "swarm" and "add" in _normalized_swarm_actions(in_c_args))
+        )
         effective_hard_ceiling = max(baton_block_tokens, baton_hard_ceiling_tokens)
         at_hard_ceiling = (
             baton_block_tokens > 0
@@ -661,12 +945,18 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
             and baton_hard_ceiling_tokens > 0
             and not at_hard_ceiling
         )
+        is_swarm_wait_relay = (
+            (tool_name == "swarm_wait" or in_c_name == "swarm_wait")
+            and baton_hard_ceiling_tokens > 0
+            and not at_hard_ceiling
+        )
         is_baton_exempt_call = (
             is_prism_call
             or is_active_context_read
             or is_context_md_read
             or is_swarm_cleanup
             or is_child_message_relay
+            or is_swarm_wait_relay
         )
 
         if at_hard_ceiling and ((not is_unlocked and not is_baton_exempt_call) or is_delegation_spawn):
@@ -684,15 +974,16 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
                 reason = (
                     f"CIRCUIT BREAKER (Baton Block): Context estimate {estimate} >= {baton_block_tokens}. "
                     "Write ACTIVE_CONTEXT.md first (unlocks +50k tokens to git fetch/verify any share-workspace SHA before swarm kill), "
-                    "kill all Root-owned swarm workers, save Prism handoff, and immediately spawn "
-                    "invoke_subagent(TypeName=\"self\", Model=\"inherit\") in this SAME chat to ingest ACTIVE_CONTEXT.md "
+                    "kill all Root-owned swarm workers, save Prism handoff, and immediately spawn a fresh Child Orchestrator via "
+                    "swarm(action=\"add\", name=\"orch-next\", model=\"gemini-4-neon-high\", workspace=\"inherit\") in this SAME chat to ingest ACTIVE_CONTEXT.md "
                     f"and finish Pending Steps (only ask the user to open a new chat if estimate >= {baton_hard_ceiling_tokens} or explicitly requested)."
                 )
             else:
                 reason = (
                     f"CIRCUIT BREAKER (Baton Block): Context estimate {estimate} >= {baton_block_tokens}. "
                     "Write ACTIVE_CONTEXT.md first (unlocks +50k tokens; only ACTIVE_CONTEXT.md, /tmp/*.md reads, send_message, swarm status/kill, "
-                    "and Prism saves are exempt before unlock), then immediately spawn invoke_subagent(TypeName=\"self\", Model=\"inherit\") "
+                    "and Prism saves are exempt before unlock), then immediately spawn a fresh Child Orchestrator via "
+                    "swarm(action=\"add\", name=\"orch-next\", model=\"gemini-4-neon-high\", workspace=\"inherit\") "
                     "in this SAME chat to ingest ACTIVE_CONTEXT.md and finish Pending Steps (only ask the user to open a new chat "
                     f"if estimate >= {baton_hard_ceiling_tokens} or explicitly requested)."
                 )
@@ -714,7 +1005,8 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
                     reason = (
                         f"CIRCUIT BREAKER (Baton Warn): Context estimate {estimate} >= {baton_warn_tokens} with active swarm. "
                         "Write ACTIVE_CONTEXT.md (unlocks +50k tokens), git fetch/verify any share-workspace SHA before swarm kill, "
-                        "kill all Root-owned swarm workers, and immediately spawn invoke_subagent(TypeName=\"self\", Model=\"inherit\") "
+                        "kill all Root-owned swarm workers, and immediately spawn a fresh Child Orchestrator via "
+                        "swarm(action=\"add\", name=\"orch-next\", model=\"gemini-4-neon-high\", workspace=\"inherit\") "
                         "in this SAME chat to ingest ACTIVE_CONTEXT.md and finish Pending Steps (only ask the user to open a new chat "
                         f"if estimate >= {baton_hard_ceiling_tokens} or explicitly requested)."
                     )
@@ -722,8 +1014,8 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
                     reason = (
                         f"CIRCUIT BREAKER (Baton Warn): Context estimate {estimate} >= {baton_warn_tokens}. "
                         "Write ACTIVE_CONTEXT.md (unlocks +50k tokens), anchor/kill any Root-owned swarm workers, and immediately "
-                        "spawn invoke_subagent(TypeName=\"self\", Model=\"inherit\") in this SAME chat to ingest ACTIVE_CONTEXT.md "
-                        f"and finish Pending Steps (only ask the user to open a new chat if estimate >= {baton_hard_ceiling_tokens} "
+                        "spawn a fresh Child Orchestrator via swarm(action=\"add\", name=\"orch-next\", model=\"gemini-4-neon-high\", workspace=\"inherit\") "
+                        f"in this SAME chat to ingest ACTIVE_CONTEXT.md and finish Pending Steps (only ask the user to open a new chat if estimate >= {baton_hard_ceiling_tokens} "
                         "or explicitly requested)."
                     )
                 mode = rule_mode("BATON")
@@ -747,7 +1039,7 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
                         t_calls = effective_tool_calls(s, is_last, step_idx, in_c_name, in_c_args)
                         for c in t_calls:
                             c_name, c_args = canonicalize_call(c.get("name", ""), c.get("args") or {})
-                            if c.get("name") == "invoke_subagent" or c_name == "invoke_subagent" or (c_name == "swarm" and c_args.get("action") == "add"):
+                            if c.get("name") == "invoke_subagent" or c_name == "invoke_subagent" or (c_name == "swarm" and "add" in _normalized_swarm_actions(c_args)):
                                 code_edits = 0
                             elif c_name in ("EDIT_FILE", "WRITE_FILE"):
                                 p = str(c_args.get("Path") or "")
@@ -755,7 +1047,7 @@ def _run_breaker(payload, stop_on_enforce=True, collector=None):
                                     code_edits += 1
                 if code_edits >= edit_max:
                     target = f"{in_p}:{code_edits}/{edit_max}"
-                    reason = f"CIRCUIT BREAKER (Main-Session Code-Edit Cap): {code_edits}/{edit_max} code edits in this stream. Send this to an implementation helper agent via invoke_subagent or swarm."
+                    reason = f"CIRCUIT BREAKER (Main-Session Code-Edit Cap): {code_edits}/{edit_max} code edits in this stream. Send this to an implementation helper agent via swarm (action=\"add\", workspace=\"share\")."
                     check_and_handle_trigger("H1", target, reason, tool_name, step_idx, conv_id, is_subagent, collector=collector, stop_on_enforce=stop_on_enforce)
 
     segment_steps = steps[last_user_idx + 1:] if last_user_idx >= 0 else steps

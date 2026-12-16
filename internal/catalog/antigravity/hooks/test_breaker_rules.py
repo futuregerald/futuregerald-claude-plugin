@@ -29,6 +29,7 @@ class TestBreakerRulesNew(unittest.TestCase):
         self.assertEqual(rule_mode("BATON"), "enforce")
         self.assertEqual(rule_mode("H1"), "enforce")
         self.assertEqual(rule_mode("H2"), "enforce")
+        self.assertEqual(rule_mode("SWARM_ONLY"), "enforce")
 
     def test_rule_mode_env_override(self):
         try:
@@ -410,6 +411,67 @@ class TestBreakerRulesNew(unittest.TestCase):
         has_coord_dbl, is_worker_dbl = classify_swarm_steps(double_content_spoof_steps, inflight_name="read_file", inflight_args={"Path": "/repo/a.py"})
         self.assertFalse(has_coord_dbl)
         self.assertFalse(is_worker_dbl)
+
+        underscore_sys_steps = [
+            {
+                "step_index": 0,
+                "source": "SYSTEM",
+                "type": "SYSTEM_MESSAGE",
+                "content": "You have just started. Your assignment (recorded on the board as #9 for @impl_hooks): Execute TDD",
+            },
+        ]
+        has_coord_us, is_worker_us = classify_swarm_steps(underscore_sys_steps, inflight_name="read_file", inflight_args={"Path": "/repo/a.py"})
+        self.assertFalse(has_coord_us)
+        self.assertTrue(is_worker_us)
+
+        underscore_user_steps = [
+            {
+                "step_index": 0,
+                "source": "USER_EXPLICIT",
+                "type": "USER_INPUT",
+                "content": "@orch_2 continue pending steps",
+            },
+        ]
+        has_coord_uu, is_worker_uu = classify_swarm_steps(underscore_user_steps, inflight_name="read_file", inflight_args={"Path": "/repo/a.py"})
+        self.assertFalse(has_coord_uu)
+        self.assertTrue(is_worker_uu)
+
+        at_worker_inflight_add = classify_swarm_steps(
+            underscore_user_steps,
+            inflight_name="swarm",
+            inflight_args={"Action": "ADD", "name": "impl", "model": "gemini-4-neon-high", "brief": "work"},
+        )
+        self.assertEqual(at_worker_inflight_add, (False, True))
+
+        at_worker_prior_add_steps = underscore_user_steps + [
+            {
+                "step_index": 1,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [
+                    {"name": "swarm", "args": {"Action": "ADD", "name": "impl", "model": "gemini-4-neon-high", "brief": "work"}}
+                ],
+            },
+        ]
+        self.assertEqual(
+            classify_swarm_steps(at_worker_prior_add_steps, inflight_name="read_file", inflight_args={"Path": "/repo/a.py"}),
+            (False, True),
+        )
+
+        coord_then_at_followup = [
+            {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "/start build feature"},
+            {
+                "step_index": 1,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "swarm", "args": {"Action": "ADD", "name": "orch", "brief": "run"}}],
+            },
+            {"step_index": 2, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "@orch update PR title"},
+        ]
+        self.assertEqual(
+            classify_swarm_steps(coord_then_at_followup, inflight_name="read_board", inflight_args={"since": 0}),
+            (True, False),
+        )
 
     def test_zero_comments_across_all_hook_python_files(self):
         import tokenize
