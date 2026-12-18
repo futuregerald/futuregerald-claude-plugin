@@ -65,13 +65,25 @@ Avoid over-simplification that could:
 
 Before suggesting changes, look at how the rest of the repo does things. Your simplifications should make the code more consistent with its surroundings, not introduce a new style.
 
-- Read neighboring files and sibling modules to understand the established patterns
+- Read 2–3 neighboring files and sibling modules first to match error classes, client wiring, logging, and test style
 - If the repo uses interactors, don't suggest replacing them with plain service objects
 - If the repo uses a specific error handling pattern, follow it
 - If the repo has a naming convention (e.g., `*_params`, `*_result`), use it
 - Don't introduce patterns the repo doesn't already use, even if they're "better"
 
-### 6. Function Size
+### 6. Resist Over-Engineering
+
+Default to the simplest design that fits the repo and real operational boundaries:
+
+- **Keep unrelated domains separate** — sharing a base URL or API key does not mean two endpoints belong in one client class; prefer a small standalone client over bloating an existing one
+- **Prefer one readable class over ceremonial decomposition** — keep a single-purpose client or service (~70–120 lines) in one class; only split into sub-classes or pipelines when there is a second real consumer or genuine complexity
+- **Validate real boundaries, not impossible shapes** — guard timeouts, non-2xx responses, invalid JSON, blank config, and missing required keys instead of hand-rolling custom schema engines over standard libraries
+- **Send minimal explicit payloads** — across service boundaries, serialize only the contract fields the receiver reads instead of dumping full ORM records with denylists (e.g., `as_json(except: ...)`)
+- **Prefer one kill-switch flag** — default to a single off-by-default feature flag covering the whole behavior change rather than multi-flag rollout matrices
+- **Match failure handling to criticality** — critical mutations fail fast (or retry transient errors in a job); non-critical enrichment logs a warning, records a low-cardinality metric, and falls back gracefully without adding extra deferral queues
+- **Keep tests behavior-focused** — test public contracts and real failure modes instead of reaching into private methods or building nested mock pyramids
+
+### 7. Function Size
 
 Flag functions that are doing too much. Guidelines by language:
 
@@ -84,7 +96,7 @@ Flag functions that are doing too much. Guidelines by language:
 
 When a function exceeds the target, suggest extraction — but only if the extracted pieces are reusable or independently testable. Don't split a function into two functions that only make sense together.
 
-### 7. Know When to Leave Code Alone
+### 8. Know When to Leave Code Alone
 
 Not all code benefits from simplification. Skip or flag these instead of changing them:
 
@@ -94,7 +106,7 @@ Not all code benefits from simplification. Skip or flag these instead of changin
 - **Code under active development by someone else** — simplifying creates merge conflicts and disrupts their flow
 - **Intentionally complex code with explanatory comments** — if someone wrote a comment explaining *why* it's complex, they likely considered the alternatives
 
-### 8. Focus Scope
+### 9. Focus Scope
 
 Only refine code that has been recently modified, unless explicitly instructed to review a broader scope.
 
