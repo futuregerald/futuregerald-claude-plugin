@@ -129,10 +129,10 @@ npm test 2>&1 | grep 'DEBUG git init'
 
 If something appears during tests but you don't know which test:
 
-Use the bisection script `find-polluter.sh` in this directory:
+Use the bisection script `scripts/find-polluter.sh` in this skill:
 
 ```bash
-./find-polluter.sh '.git' 'src/**/*.test.ts'
+./scripts/find-polluter.sh '.git' 'src/**/*.test.ts'
 ```
 
 Runs tests one-by-one, stops at first polluter. See script for usage.
@@ -192,6 +192,30 @@ digraph principle {
 **Before operation:** Log before the dangerous operation, not after it fails
 **Include context:** Directory, cwd, environment variables, timestamps
 **Capture stack:** `new Error().stack` shows complete call chain
+
+## Multi-Component Boundary Instrumentation
+
+When a system spans multiple layers (CI → build → signing, API → service → database), log entering data, exiting data, environment/config propagation, and layer state at **each** boundary once to isolate WHICH layer fails before diving into any single component:
+
+```bash
+# Layer 1: Workflow
+echo "=== [DEBUG-a4f2] Secrets available in workflow: ==="
+echo "IDENTITY: ${IDENTITY:+SET}${IDENTITY:-UNSET}"
+
+# Layer 2: Build script
+echo "=== [DEBUG-a4f2] Env vars in build script: ==="
+env | grep IDENTITY || echo "IDENTITY not in environment"
+
+# Layer 3: Signing script
+echo "=== [DEBUG-a4f2] Keychain state: ==="
+security list-keychains
+security find-identity -v
+
+# Layer 4: Actual signing
+codesign --sign "$IDENTITY" --verbose=4 "$APP"
+```
+
+**This reveals:** Which boundary breaks (e.g., secrets → workflow ✓, workflow → build ✗). Tag every diagnostic log with a unique prefix (`[DEBUG-a4f2]`) so cleanup is a single grep.
 
 ## Real-World Impact
 
