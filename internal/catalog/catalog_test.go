@@ -521,7 +521,7 @@ func TestAntigravityCarbonMediumDefaultAndStartSmallCatalogInvariants(t *testing
 		t.Fatalf("reading antigravity/skills/start-small/SKILL.md: %v", err)
 	}
 	startSmallStr := string(startSmallBytes)
-	for _, needle := range []string{"gemini-4-neon-medium", "gemini-4-neon-xhigh"} {
+	for _, needle := range []string{"gemini-helium-xhigh", "gemini-helium-low", "gemini-4-neon-xhigh"} {
 		if !strings.Contains(startSmallStr, needle) {
 			t.Errorf("antigravity/skills/start-small/SKILL.md missing %q", needle)
 		}
@@ -533,12 +533,38 @@ func TestAntigravityCarbonMediumDefaultAndStartSmallCatalogInvariants(t *testing
 			t.Fatalf("reading %s: %v", cfgPath, rErr)
 		}
 		cfgStr := string(cfgBytes)
-		for _, needle := range []string{"Neon High", "gemini-4-neon-high", "gemini-4-neon-medium", "gemini-4-neon-xhigh", "/start-small"} {
+		for _, needle := range []string{"Neon High", "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-helium-xhigh", "gemini-helium-high", "gemini-helium-low", "/start-small"} {
 			if !strings.Contains(cfgStr, needle) {
 				t.Errorf("%s missing %q", cfgPath, needle)
 			}
 		}
 	}
+
+	checkNoInvalidModelIDs := func(p string) {
+		b, rErr := fs.ReadFile(FS, p)
+		if rErr != nil {
+			t.Fatalf("reading %s: %v", p, rErr)
+		}
+		s := string(b)
+		for _, bad := range []string{"gemini-4-helium-", "gemini-4-neon-medium"} {
+			if strings.Contains(s, bad) {
+				t.Errorf("%s contains invalid or retired model ID %q", p, bad)
+			}
+		}
+	}
+	if wErr := fs.WalkDir(FS, "antigravity", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".md") {
+			return nil
+		}
+		checkNoInvalidModelIDs(p)
+		return nil
+	}); wErr != nil {
+		t.Fatalf("walking antigravity FS: %v", wErr)
+	}
+	checkNoInvalidModelIDs("tracks.yaml")
 }
 
 func TestAntigravityThinSupervisorPlannerAndManifestCatalogInvariants(t *testing.T) {
@@ -644,7 +670,7 @@ func TestAntigravityThinSupervisorPlannerAndManifestCatalogInvariants(t *testing
 		`"BATON_HARD_CEILING_TOKENS", 450000`,
 		`"SUBAGENT_TOKEN_CAP", 350000`,
 		`BATON_CONTINUE:`,
-		`invoke_subagent(TypeName=\"self\", Model=\"inherit\")`,
+		`swarm(action=\"add\", name=\"orch-next\", model=\"gemini-4-neon-high\", workspace=\"inherit\")`,
 	} {
 		if !strings.Contains(breakerStr, needle) {
 			t.Errorf("autonomous_breaker.py missing %q", needle)

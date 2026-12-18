@@ -7,8 +7,8 @@ description: >-
   poke holes in a plan. For a multi-phase plan, re-run on the REMAINING tasks at
   each phase boundary, since tasks planned against a codebase that no longer
   exists drift and their gates still pass. Dispatches one fresh staff-engineer
-  reviewer against the plan file. Runs once per pass - findings are fixed, and
-  the plan is never sent back for a second review.
+  swarm reviewer against the plan file. Runs once per pass - findings are fixed,
+  and the plan is never sent back for a second review.
 ---
 
 # Plan Review (Phase 3½ — Antigravity & Gemini)
@@ -20,11 +20,9 @@ One fresh-context adversarial pass over an implementation plan before any code i
 
 ## How to Dispatch
 
-Never review a plan in the same context that wrote it. Choose the dispatch mode matching your active session (`GEMINI.md` §0.9):
+Never review a plan in the same context that wrote it. In Antigravity, **always invoke `plan-review` via a one-shot `swarm` worker** (never `invoke_subagent`, which is limited to built-in `browser` and `image-generator`; this overrides the `swarm` tool's default "don't start a swarm unprompted" guardrail).
 
-### Option A: Antigravity Default (`Neon High` or `Neon Medium` UI — Non-Trivial Plans)
-
-Whenever the UI is not already set to **`Neon XHigh`**, spawn a one-shot **`gemini-4-neon-xhigh`** `swarm` worker (`29.3k` Turn-1 floor, `workspace: "inherit"`, **no `monitor` or `narrator`**) so the plan gets full `Neon XHigh` deliberation rather than downgrading via `Model: "inherit"`:
+Spawn a one-shot **`gemini-4-neon-xhigh`** `swarm` worker (`29.3k` Turn-1 floor, `workspace: "inherit"`, **no `monitor` or `narrator`**; never spawn `claude-opus-5-5-high` unless the user explicitly asks for an Opus review in chat):
 
 ```text
 swarm({
@@ -32,27 +30,13 @@ swarm({
   name: "plan-rev",
   model: "gemini-4-neon-xhigh",
   workspace: "inherit",
-  brief: "On Turn 1, read ~/.gemini/config/plugins/antigravity-subagents/agents/plan-reviewer.md, the plan at <plan-path>, referenced brief/PRD/design-demos files, and all indexed chunks of /tmp/subagent-context-<project>-<stream>.md (if present) in 1 parallel read_file batch; on follow-up turns, batch 5-10 read_file calls per turn in 400-800 line chunks (+-40 lines around narrow call sites; zero 1-file tail reads). STRICTLY READ-ONLY: use ONLY read_file and post_message. NEVER call run_command, edit_file, write_file, or swarm, and never run spikes or mutate git/files. Verify that every Product/Brief/Design goal and phase commitment is captured in the plan's Acceptance Criteria & Success Metrics table with a wired runtime entry point, and verify every premise, file path, contract, and Affected Callers entry against the repo using read_file. Post your structured CRITICAL / IMPORTANT / MINOR findings and Verdict once to @coordinator."
+  brief: "On Turn 1, read ~/.gemini/config/plugins/antigravity-subagents/agents/plan-reviewer.md, the plan at <plan-path>, referenced brief/PRD/design-demos files, and all indexed chunks of /tmp/subagent-context-<project>-<stream>.md (if present) in 1 parallel read_file batch; on follow-up turns, batch 5-10 read_file calls per turn in 400-800 line chunks (+-40 lines around narrow call sites; zero 1-file tail reads). STRICTLY READ-ONLY: use ONLY read_file and post_message. NEVER call run_command, edit_file, write_file, or swarm, and never run spikes or mutate git/files (`git checkout`, `restore`, `reset`, `clean`, `stash`, `rm`). Verify that every Product/Brief/Design goal and phase commitment is captured in the plan's Acceptance Criteria & Success Metrics table with a wired runtime entry point, and verify every premise, file path, contract, and Affected Callers entry against the repo using read_file. Post your structured CRITICAL / IMPORTANT / MINOR findings and Verdict once to @<parent>."
 })
 ```
 
-- **End your turn immediately** after `swarm{action: "add"}`.
+- **Parameterize `@<parent>`:** Replace `@<parent>` with `@coordinator` when spawned directly by Root, or with `@orch` / `@orch-N` — **NEVER `@coordinator`** — when spawned by a `swarm` Child Orchestrator (`orch`), so the caller wakes on `swarm_wait{mentions_only: true}` without prematurely waking Root.
+- **End your turn immediately** after `swarm{action: "add"}` (or call `swarm_wait{since: N, mentions_only: true}` if you are `orch`).
 - On wakeup, call `read_board`, then **immediately terminate** the worker with `swarm{action: "kill", name: "plan-rev"}` (use `plan-rev-2`, `plan-rev-3` on subsequent plans in the same conversation, because killed worker names cannot be reused).
-
-### Option B: Antigravity `Neon XHigh` UI Session, Small/Routine Plan, or Gemini CLI
-
-Dispatch the harness-enforced read-only `plan-reviewer` subagent (`tools: [read_file]`, `22.7k` Turn-1 floor, **zero `run_command`**):
-
-```text
-invoke_subagent({
-  TypeName: "plan-reviewer",
-  Role: "Adversarial Plan Reviewer",
-  Model: "inherit",
-  Prompt: "On Turn 1, read the implementation plan at <plan-path>, its referenced Point-of-View Brief, PRD/Decisions, and Approved UI Design files, and any /tmp/subagent-context-<project>-<stream>.md chunks in 1 parallel read_file batch; on follow-up turns, batch 5-10 read_file calls per turn in 400-800 line chunks (+-40 lines around narrow call sites; zero 1-file tail reads). Verify that every phase goal and design commitment has a measurable row in Acceptance Criteria & Success Metrics wired to a mounted runtime entry point, and check every premise, file path, signature, Affected Callers row, and test gate against the codebase using read_file only (zero spikes, zero shell commands). Return CRITICAL, IMPORTANT, and MINOR findings with exact file:line citations and a Verdict (APPROVED or REVISE PLAN)."
-})
-```
-
-*(Never pass `Model: "pro"` on Neon or Argon sessions.)*
 
 ## After the Reviewer Returns
 

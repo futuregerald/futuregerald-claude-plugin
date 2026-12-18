@@ -136,10 +136,18 @@ SWARM_SYSTEM_HEADER_PATTERN = re.compile(
     r"(?:\[Message\](?:(?!\bcontent=)[^\n])*\bcontent=)?"
     r"(?:"
     r"\[swarm\]\s+new board message #\d+\b"
-    r"|You have just started\.\s+Your assignment \(recorded on the board as #\d+ for @[a-z0-9-]+\):"
+    r"|You have just started\.\s+Your assignment \(recorded on the board as #\d+ for @[a-z0-9_-]+\):"
     r"|\[board\]\s+the latest message is #\d+\b"
     r")"
 )
+
+def _has_swarm_add_action(args) -> bool:
+    if not isinstance(args, dict):
+        return False
+    return any(
+        str(k).strip().lower() == "action" and isinstance(v, str) and v.strip().lower() == "add"
+        for k, v in args.items()
+    )
 
 def classify_swarm_steps(
     steps: list[dict],
@@ -147,19 +155,21 @@ def classify_swarm_steps(
     inflight_args: dict | None = None,
     tool_calls_extractor=None,
 ) -> tuple[bool, bool]:
-    has_user_input = False
+    has_user_input = any(isinstance(s, dict) and s.get("type") == "USER_INPUT" for s in steps)
+    at_worker_re = re.compile(r"^@[a-z0-9_-]+(?:\s|$)")
     last_user_content = ""
-    for s in steps:
-        if isinstance(s, dict) and s.get("type") == "USER_INPUT":
-            has_user_input = True
-            last_user_content = s.get("content") or ""
+    saw_at_worker_before_add = False
     has_prior_swarm_add = False
     has_prior_worker_board_calls = False
     for idx, s in enumerate(steps):
         if not isinstance(s, dict):
             continue
         s_type = s.get("type")
-        if s_type == "SYSTEM_MESSAGE":
+        if s_type == "USER_INPUT":
+            last_user_content = s.get("content") or ""
+            if not has_prior_swarm_add and at_worker_re.match(str(last_user_content).lstrip()):
+                saw_at_worker_before_add = True
+        elif s_type == "SYSTEM_MESSAGE":
             if not has_user_input and not has_prior_swarm_add:
                 sys_content = str(s.get("content") or "").lstrip()
                 if SWARM_SYSTEM_HEADER_PATTERN.search(sys_content):
@@ -170,22 +180,34 @@ def classify_swarm_steps(
                 if not isinstance(c, dict):
                     continue
                 c_name = c.get("name", "")
-                raw_args = c.get("args") or {}
-                c_args = decode_json_strings(raw_args) if isinstance(raw_args, dict) else {}
-                if c_name == "swarm" and isinstance(c_args, dict) and c_args.get("action") == "add" and not has_prior_worker_board_calls:
+                c_args = decode_json_strings(c.get("args"))
+                if not isinstance(c_args, dict):
+                    c_args = {}
+                if (
+                    c_name == "swarm"
+                    and _has_swarm_add_action(c_args)
+                    and not has_prior_worker_board_calls
+                    and not saw_at_worker_before_add
+                ):
                     has_prior_swarm_add = True
                 elif c_name in ("read_board", "post_message", "swarm_wait") and not has_prior_swarm_add:
                     has_prior_worker_board_calls = True
-    in_args = inflight_args if isinstance(inflight_args, dict) else {}
+    in_args = decode_json_strings(inflight_args)
+    if not isinstance(in_args, dict):
+        in_args = {}
     has_coordinator_swarm_add = has_prior_swarm_add or (
-        inflight_name == "swarm" and in_args.get("action") == "add" and not has_prior_worker_board_calls
+        inflight_name == "swarm"
+        and _has_swarm_add_action(in_args)
+        and not has_prior_worker_board_calls
+        and not saw_at_worker_before_add
     )
     has_worker_board_calls = has_prior_worker_board_calls or (
         not has_coordinator_swarm_add and inflight_name in ("read_board", "post_message", "swarm_wait")
     )
     is_swarm_worker = (not has_coordinator_swarm_add) and (
         has_worker_board_calls
-        or bool(re.match(r"^@[a-z0-9-]+(?:\s|$)", str(last_user_content).lstrip()))
+        or saw_at_worker_before_add
+        or bool(at_worker_re.match(str(last_user_content).lstrip()))
     )
     return has_coordinator_swarm_add, is_swarm_worker
 

@@ -41,7 +41,7 @@ def run_replay(
     file_info.sort(key=lambda x: x[0], reverse=True)
     selected_paths = [p for _, p in file_info[:last_n]]
 
-    rule_names = ["DUP", "EXPLORE", "STRIKES", "PROBE", "TRUELOOP", "H1", "H2", "BATON"]
+    rule_names = ["DUP", "EXPLORE", "STRIKES", "PROBE", "TRUELOOP", "H1", "H2", "BATON", "SWARM_ONLY"]
     rule_stats = {r: {"total_triggers": 0, "sessions_affected": set(), "main_triggers": 0, "helper_triggers": 0} for r in rule_names}
 
     session_results = []
@@ -118,6 +118,7 @@ def run_replay(
                 "BREAKER_H1_MODE": "enforce",
                 "BREAKER_H2_MODE": "enforce",
                 "BREAKER_BATON_MODE": "enforce",
+                "BREAKER_SWARM_ONLY_MODE": "enforce",
             }
 
             trunc_compact_path = os.path.join(conv_tmpdir, "transcript.jsonl")
@@ -344,7 +345,7 @@ def print_summary(res: dict) -> None:
     print(f"Evaluated {meta['transcripts_evaluated']} transcripts in {meta['duration_seconds']}s")
     print(f"{'Rule':<12} {'Total':<8} {'Sessions':<10} {'Main':<8} {'Helper':<8}")
     print("-" * 48)
-    for r_name in ["DUP", "EXPLORE", "STRIKES", "PROBE", "TRUELOOP", "H1", "H2", "BATON"]:
+    for r_name in ["DUP", "EXPLORE", "STRIKES", "PROBE", "TRUELOOP", "H1", "H2", "BATON", "SWARM_ONLY"]:
         st = rules.get(r_name, {})
         print(f"{r_name:<12} {st.get('total_triggers', 0):<8} {st.get('sessions_affected', 0):<10} {st.get('main_triggers', 0):<8} {st.get('helper_triggers', 0):<8}")
     print("-" * 48)

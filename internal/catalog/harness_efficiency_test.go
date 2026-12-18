@@ -60,6 +60,8 @@ func TestNoAntigravityMechanicsOrLegacy4SectionHandoffInNonAntigravityCatalog(t 
 	forbidden := []string{
 		"Hydrogen",
 		"gemini-4-hydrogen",
+		"Helium",
+		"gemini-helium",
 		"swarm_wait",
 		"baton-pass",
 		"start-small",
