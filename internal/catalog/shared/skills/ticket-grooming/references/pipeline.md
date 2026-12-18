@@ -99,7 +99,7 @@ its own installed skill, load it:
 | Ticket turns on | Load |
 |---|---|
 | Query plans, indexes, slow SQL, schema design | `sql-optimization-patterns` |
-| A bug with a reproducible failure | `systematic-debugging` (phases 1-3 only — investigation, not fixes) |
+| A bug, regression, blank dashboard, or production-log / data-state ("why did X happen?") investigation | `systematic-debugging` (phases 1-3 only — investigation, not fixes; load `references/forensic-investigations.md` for log/data-state forensics) |
 | Frontend rendering, state, component structure | whichever frontend skill the repo's conventions name |
 
 This was found by running the same index ticket through two prompts: both produced correct notes on
@@ -108,11 +108,11 @@ question. A framework rules file is not a substitute for a domain skill.
 
 ## Phase 3: Find the root cause
 
-Apply systematic-debugging methodology (phases 1-3 ONLY — investigation, not implementation):
+Apply `systematic-debugging` methodology (phases 1-3 ONLY — investigation, not implementation). For production-log, blank-dashboard, config-drift, or "who/what changed X?" / data-state tickets, also load `systematic-debugging/references/forensic-investigations.md` (anchor high-confidence write paths first, reject nearest-error/timestamp attribution and proximate-actor guesses, require an unbroken causal chain covering every observed symptom, and label any remaining open links):
 
-1. **Investigate:** Read error messages, check recent changes, trace data flow
+1. **Investigate:** Read error messages, check recent changes, trace data flow backward (interrogating every hop), or run ordered forensic checks for log/data-state tickets
 2. **Find patterns:** Compare working examples against the broken path, identify differences
-3. **Form hypotheses:** Rank by confidence (high/medium/low). Each must follow accuracy rule 2 ("Show the mechanism") — cite symptom, location, and mechanism. Apply rule 3 ("Challenge your own hypotheses") — challenge each hypothesis before writing it up.
+3. **Form hypotheses:** Form 3-5 ranked, falsifiable hypotheses by confidence (high/medium/low). Each must follow accuracy rule 2 ("Show the mechanism") — cite symptom, location, and mechanism. Apply rule 3 ("Challenge your own hypotheses") — challenge each hypothesis before writing it up.
 
 **Do NOT implement fixes, write tests, or modify code.**
 

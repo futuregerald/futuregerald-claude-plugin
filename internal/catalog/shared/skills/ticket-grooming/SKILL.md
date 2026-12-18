@@ -276,5 +276,5 @@ When the user describes an issue verbally (no ticket key):
 
 | Skill | When |
 |-------|------|
-| `systematic-debugging` | Root cause analysis (phases 1-3 only, no implementation) |
+| `systematic-debugging` | Root cause analysis for bugs, regressions, and production-log / data-state forensics (phases 1-3 only, no implementation; load `references/forensic-investigations.md` for forensic tickets) |
 | `dispatching-parallel-agents` | Multi-ticket invocations (max 3 concurrent) |
