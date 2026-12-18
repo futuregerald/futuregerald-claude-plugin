@@ -28,13 +28,13 @@ In the Peer-Pipeline Swarm, `@impl` appends the fix diff and updated test result
 
 In Antigravity, **always invoke `fix-check` via `swarm`** (never `invoke_subagent`, which is limited to built-in `browser` and `image-generator`; this overrides the `swarm` tool's default "don't start a swarm unprompted" guardrail).
 
-Append the original review findings and the fix diff (`git diff -U3`) to `/tmp/subagent-context-<project>-<stream>.md`, stage or checkpoint uncommitted edits, and spawn a one-shot read-only `swarm` worker (`gemini-4-neon-high` or `gemini-4-neon-xhigh`, no `monitor`):
+Append the original review findings and the fix diff (`git diff -U3`) to `/tmp/subagent-context-<project>-<stream>.md`, stage or checkpoint uncommitted edits, and spawn a one-shot read-only `swarm` worker (`gemini-helium-xhigh` default, or `gemini-4-neon-xhigh` if security/auth/concurrency findings were raised; no `monitor`):
 
 ```text
 swarm({
   action: "add",
   name: "fix-check",
-  model: "gemini-4-neon-high",
+  model: "gemini-helium-xhigh",
   workspace: "inherit",
   brief: "Run fix-check mode using /tmp/subagent-context-<project>-<stream>.md. STRICTLY READ-ONLY: use ONLY read_file and post_message. NEVER call run_command, edit_file, write_file, or swarm, and never mutate git or files (`git checkout`, `restore`, `reset`, `clean`, `stash`, `rm`). Do NOT hunt for new issues outside the listed findings unless the fix diff itself introduced a regression. For each listed finding, verify via read_file whether it is FIXED, PARTIAL, or NOT FIXED, cite the exact file:line of the fix and the covering test, and post the Fix-Check Report + Verdict (ALL FIXED or INCOMPLETE) once to @<parent>."
 })

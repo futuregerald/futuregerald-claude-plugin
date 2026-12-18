@@ -439,6 +439,16 @@ def effective_tool_calls(step, is_last_planner_step, step_idx, in_c_name, in_c_a
     return t_calls
 
 BUILTIN_SUBAGENT_TYPES = ("browser", "image-generator")
+DEPRECATED_MEDIUM_MODELS = ("gemini-helium-medium", "gemini-4-neon-medium", "gemini-neon-medium")
+RE_REVIEWER_ROLE = re.compile(r"^(plan|code|sec|sql|editor)-rev(-[a-z0-9_-]+)?$")
+RE_MONITOR_ROLE = re.compile(r"^monitor(-\d+)?$")
+RE_IMPL_ROLE = re.compile(r"^impl(-[a-z0-9_-]+)?$")
+REVIEWER_ALLOWED_MODELS = frozenset({"gemini-4-neon-xhigh", "claude-opus-5-5-high"})
+MONITOR_ALLOWED_MODELS = frozenset({"gemini-helium-low"})
+IMPL_ALLOWED_MODELS = frozenset({"gemini-4-neon-high", "gemini-helium-xhigh"})
+
+def _normalize_model_token(val: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", val.strip().lower()).strip("-")
 
 def _contains_flash_model(val) -> bool:
     if isinstance(val, str):
@@ -448,6 +458,44 @@ def _contains_flash_model(val) -> bool:
     if isinstance(val, dict):
         return any(_contains_flash_model(item) for item in val.values())
     return False
+
+def _contains_hydrogen_model(val) -> bool:
+    if isinstance(val, str):
+        return "hydrogen" in val.strip().lower()
+    if isinstance(val, list):
+        return any(_contains_hydrogen_model(item) for item in val)
+    if isinstance(val, dict):
+        return any(_contains_hydrogen_model(item) for item in val.values())
+    return False
+
+def _contains_invalid_helium_id(val) -> bool:
+    if isinstance(val, str):
+        return "gemini-4-helium" in _normalize_model_token(val)
+    if isinstance(val, list):
+        return any(_contains_invalid_helium_id(item) for item in val)
+    if isinstance(val, dict):
+        return any(_contains_invalid_helium_id(item) for item in val.values())
+    return False
+
+def _contains_deprecated_medium_model(val) -> bool:
+    if isinstance(val, str):
+        norm = _normalize_model_token(val)
+        return any(m in norm for m in DEPRECATED_MEDIUM_MODELS)
+    if isinstance(val, list):
+        return any(_contains_deprecated_medium_model(item) for item in val)
+    if isinstance(val, dict):
+        return any(_contains_deprecated_medium_model(item) for item in val.values())
+    return False
+
+def _all_models_in_allowlist(raw_model_vals, allowlist) -> bool:
+    if not raw_model_vals:
+        return False
+    for v in raw_model_vals:
+        if not isinstance(v, str):
+            return False
+        if v.strip().lower() not in allowlist:
+            return False
+    return True
 
 def _is_allowed_builtin_model(val) -> bool:
     if val is None:
@@ -463,6 +511,15 @@ def _normalized_swarm_actions(args) -> list[str]:
         v.strip().lower()
         for k, v in args.items()
         if str(k).strip().lower() == "action" and isinstance(v, str) and v.strip()
+    ]
+
+def _normalized_swarm_names(args) -> list[str]:
+    if not isinstance(args, dict):
+        return []
+    return [
+        v.strip().lower()
+        for k, v in args.items()
+        if str(k).strip().lower() == "name" and isinstance(v, str) and v.strip()
     ]
 
 def _is_swarm_cleanup_action(args) -> bool:
@@ -492,8 +549,8 @@ def _check_swarm_only_policy(tool_name, tool_args, step_idx, conv_id, collector=
             reason = (
                 "CIRCUIT BREAKER (Swarm-Only Policy): invoke_subagent requires a valid built-in TypeName "
                 "('browser' or 'image-generator'). Use swarm{action: \"add\", name: \"<role>\", "
-                "model: \"gemini-4-hydrogen-high\" | \"gemini-4-hydrogen-low\" | \"gemini-4-neon-*\", "
-                "workspace: \"inherit\" | \"share\", brief: \"...\"} for all other agents."
+                "model: \"gemini-helium-low\" | \"gemini-helium-high\" | \"gemini-helium-xhigh\" | \"gemini-4-neon-*\", "
+                "workspace: \"inherit\" | \"share\", brief: \"...\"} for all other agents (Flash and legacy Hydrogen are forbidden)."
             )
             check_and_handle_trigger(
                 "SWARM_ONLY",
@@ -512,9 +569,9 @@ def _check_swarm_only_policy(tool_name, tool_args, step_idx, conv_id, collector=
         if non_builtin:
             reason = (
                 f"CIRCUIT BREAKER (Swarm-Only Policy): invoke_subagent(TypeName=\"{non_builtin[0]}\") is blocked in Antigravity. "
-                "Use swarm{action: \"add\", name: \"<role>\", model: \"gemini-4-hydrogen-high\" | \"gemini-4-hydrogen-low\" | "
-                "\"gemini-4-neon-high\" | \"gemini-4-neon-medium\" | \"gemini-4-neon-xhigh\", workspace: \"inherit\" | \"share\", "
-                "brief: \"...\"} instead (only built-in 'browser' and 'image-generator' may use invoke_subagent, and never with flash/flash_lite)."
+                "Use swarm{action: \"add\", name: \"<role>\", model: \"gemini-helium-low\" | \"gemini-helium-high\" | "
+                "\"gemini-helium-xhigh\" | \"gemini-4-neon-high\" | \"gemini-4-neon-xhigh\", workspace: \"inherit\" | \"share\", "
+                "brief: \"...\"} instead (only built-in 'browser' and 'image-generator' may use invoke_subagent, and never with Flash or legacy Hydrogen)."
             )
             check_and_handle_trigger(
                 "SWARM_ONLY",
@@ -531,20 +588,45 @@ def _check_swarm_only_policy(tool_name, tool_args, step_idx, conv_id, collector=
         disallowed_models = [v for v in raw_model_vals if not _is_allowed_builtin_model(v)]
         if disallowed_models:
             has_flash = any(_contains_flash_model(v) for v in disallowed_models)
+            has_hydrogen = any(_contains_hydrogen_model(v) for v in disallowed_models)
+            has_invalid_helium = any(_contains_invalid_helium_id(v) for v in disallowed_models)
+            has_deprecated_medium = any(_contains_deprecated_medium_model(v) for v in disallowed_models)
             if has_flash:
                 reason = (
-                    f"CIRCUIT BREAKER (Swarm-Only Policy): Flash models are forbidden in Antigravity. "
+                    f"CIRCUIT BREAKER (Swarm-Only Policy): Flash and legacy Hydrogen models are forbidden in Antigravity. "
                     f"For built-in invoke_subagent(TypeName=\"{type_vals[0]}\"), omit Model or pass Model=\"inherit\" "
-                    "(never \"flash\" or \"flash_lite\"). For all other agents, use swarm with gemini-4-hydrogen-high, "
-                    "gemini-4-hydrogen-low, or gemini-4-neon-*."
+                    "(never \"flash\", \"flash_lite\", or \"hydrogen\"). For all other agents, use swarm with "
+                    "\"gemini-helium-low\", \"gemini-helium-high\", \"gemini-helium-xhigh\", or \"gemini-4-neon-*\"."
                 )
                 target = f"invoke_subagent:{type_vals[0]}:flash"
+            elif has_hydrogen:
+                reason = (
+                    f"CIRCUIT BREAKER (Swarm-Only Policy): Legacy Hydrogen and Flash models are forbidden in Antigravity. "
+                    f"For built-in invoke_subagent(TypeName=\"{type_vals[0]}\"), omit Model or pass Model=\"inherit\" "
+                    "(never \"hydrogen\" or \"flash\"). For all other agents, use swarm with "
+                    "\"gemini-helium-low\", \"gemini-helium-high\", \"gemini-helium-xhigh\", or \"gemini-4-neon-*\"."
+                )
+                target = f"invoke_subagent:{type_vals[0]}:hydrogen"
+            elif has_invalid_helium:
+                reason = (
+                    f"CIRCUIT BREAKER (Swarm-Only Policy): Invalid Helium model ID (exact Helium IDs have NO \"-4-\" prefix). "
+                    f"For built-in invoke_subagent(TypeName=\"{type_vals[0]}\"), omit Model or pass Model=\"inherit\". "
+                    "For swarm agents, use \"gemini-helium-low\", \"gemini-helium-high\", or \"gemini-helium-xhigh\"."
+                )
+                target = f"invoke_subagent:{type_vals[0]}:invalid_helium_id"
+            elif has_deprecated_medium:
+                reason = (
+                    f"CIRCUIT BREAKER (Swarm-Only Policy): Deprecated middle-tier models (\"gemini-helium-medium\" and \"gemini-4-neon-medium\") are disabled in Antigravity. "
+                    f"For built-in invoke_subagent(TypeName=\"{type_vals[0]}\"), omit Model or pass Model=\"inherit\". "
+                    "For swarm agents, use \"gemini-helium-high\" (Q&A/ops/docs), \"gemini-helium-xhigh\" (clear coding), or \"gemini-4-neon-high\" (complex/auth coding)."
+                )
+                target = f"invoke_subagent:{type_vals[0]}:deprecated_medium"
             else:
                 reason = (
                     f"CIRCUIT BREAKER (Swarm-Only Policy): Explicit Model override is forbidden for built-in "
                     f"invoke_subagent(TypeName=\"{type_vals[0]}\"). Omit Model or pass Model=\"inherit\" "
-                    "(never \"pro\", \"flash\", \"flash_lite\", or non-string values). For all other agents, "
-                    "use swarm with gemini-4-hydrogen-high, gemini-4-hydrogen-low, or gemini-4-neon-*."
+                    "(never \"pro\", \"flash\", \"flash_lite\", \"hydrogen\", or non-string values). For all other agents, "
+                    "use swarm with \"gemini-helium-low\", \"gemini-helium-high\", \"gemini-helium-xhigh\", or \"gemini-4-neon-*\"."
                 )
                 target = f"invoke_subagent:{type_vals[0]}:model"
             check_and_handle_trigger(
@@ -565,15 +647,15 @@ def _check_swarm_only_policy(tool_name, tool_args, step_idx, conv_id, collector=
             v for k, v in decoded_args.items()
             if str(k).strip().lower() == "model"
         ]
+        matched_action = next(
+            (a for a in action_vals if a in ("add", "model")),
+            action_vals[0] if action_vals else "unknown",
+        )
         if any(_contains_flash_model(v) for v in raw_model_vals):
-            matched_action = next(
-                (a for a in action_vals if a in ("add", "model")),
-                action_vals[0] if action_vals else "unknown",
-            )
             reason = (
-                "CIRCUIT BREAKER (Swarm-Only Policy): Flash models are forbidden in Antigravity swarm workers. "
-                "Use Hydrogen (\"gemini-4-hydrogen-high\" or \"gemini-4-hydrogen-low\") instead of Flash, "
-                "or \"gemini-4-neon-*\" for coding and review."
+                "CIRCUIT BREAKER (Swarm-Only Policy): Flash and legacy Hydrogen models are forbidden in Antigravity swarm workers. "
+                "Use Gemini Helium (\"gemini-helium-low\", \"gemini-helium-high\", or \"gemini-helium-xhigh\") "
+                "or \"gemini-4-neon-*\" instead."
             )
             check_and_handle_trigger(
                 "SWARM_ONLY",
@@ -586,6 +668,117 @@ def _check_swarm_only_policy(tool_name, tool_args, step_idx, conv_id, collector=
                 collector=collector,
                 stop_on_enforce=stop_on_enforce,
             )
+            return
+        if any(_contains_hydrogen_model(v) for v in raw_model_vals):
+            reason = (
+                "CIRCUIT BREAKER (Swarm-Only Policy): Legacy Hydrogen and Flash models are forbidden in Antigravity swarm workers. "
+                "Use Gemini Helium (\"gemini-helium-low\", \"gemini-helium-high\", or \"gemini-helium-xhigh\") "
+                "or \"gemini-4-neon-*\" instead."
+            )
+            check_and_handle_trigger(
+                "SWARM_ONLY",
+                f"swarm:{matched_action}:hydrogen",
+                reason,
+                tool_name,
+                step_idx,
+                conv_id,
+                False,
+                collector=collector,
+                stop_on_enforce=stop_on_enforce,
+            )
+            return
+        if any(_contains_invalid_helium_id(v) for v in raw_model_vals):
+            reason = (
+                "CIRCUIT BREAKER (Swarm-Only Policy): Invalid Helium model ID (exact Helium IDs have NO \"-4-\" prefix). "
+                "Use \"gemini-helium-low\", \"gemini-helium-high\", or \"gemini-helium-xhigh\" instead."
+            )
+            check_and_handle_trigger(
+                "SWARM_ONLY",
+                f"swarm:{matched_action}:invalid_helium_id",
+                reason,
+                tool_name,
+                step_idx,
+                conv_id,
+                False,
+                collector=collector,
+                stop_on_enforce=stop_on_enforce,
+            )
+            return
+        if any(_contains_deprecated_medium_model(v) for v in raw_model_vals):
+            reason = (
+                "CIRCUIT BREAKER (Swarm-Only Policy): Deprecated middle-tier models (\"gemini-helium-medium\" and \"gemini-4-neon-medium\") are disabled in Antigravity. "
+                "Use \"gemini-helium-high\" (Q&A/ops/docs), \"gemini-helium-xhigh\" (clear coding), or \"gemini-4-neon-high\" (complex/auth coding) instead."
+            )
+            check_and_handle_trigger(
+                "SWARM_ONLY",
+                f"swarm:{matched_action}:deprecated_medium",
+                reason,
+                tool_name,
+                step_idx,
+                conv_id,
+                False,
+                collector=collector,
+                stop_on_enforce=stop_on_enforce,
+            )
+            return
+        if matched_action not in ("add", "model"):
+            return
+        for worker_name in _normalized_swarm_names(decoded_args):
+            if RE_REVIEWER_ROLE.match(worker_name):
+                if not _all_models_in_allowlist(raw_model_vals, REVIEWER_ALLOWED_MODELS):
+                    reason = (
+                        f"CIRCUIT BREAKER (Swarm-Only Policy): Adversarial reviewer worker \"{worker_name}\" must use "
+                        "\"gemini-4-neon-xhigh\" (or opt-in \"claude-opus-5-5-high\" only when explicitly requested by the user)."
+                    )
+                    check_and_handle_trigger(
+                        "SWARM_ONLY",
+                        f"swarm:{matched_action}:role_reviewer",
+                        reason,
+                        tool_name,
+                        step_idx,
+                        conv_id,
+                        False,
+                        collector=collector,
+                        stop_on_enforce=stop_on_enforce,
+                    )
+                    return
+            elif RE_MONITOR_ROLE.match(worker_name):
+                if not _all_models_in_allowlist(raw_model_vals, MONITOR_ALLOWED_MODELS):
+                    reason = (
+                        f"CIRCUIT BREAKER (Swarm-Only Policy): Stall monitor worker \"{worker_name}\" must use "
+                        "\"gemini-helium-low\"."
+                    )
+                    check_and_handle_trigger(
+                        "SWARM_ONLY",
+                        f"swarm:{matched_action}:role_monitor",
+                        reason,
+                        tool_name,
+                        step_idx,
+                        conv_id,
+                        False,
+                        collector=collector,
+                        stop_on_enforce=stop_on_enforce,
+                    )
+                    return
+            elif RE_IMPL_ROLE.match(worker_name):
+                if not _all_models_in_allowlist(raw_model_vals, IMPL_ALLOWED_MODELS):
+                    reason = (
+                        f"CIRCUIT BREAKER (Swarm-Only Policy): Implementer worker \"{worker_name}\" must use "
+                        "\"gemini-4-neon-high\" (complex/ambiguous/auth/security/concurrency) or \"gemini-helium-xhigh\" "
+                        "(clear, unambiguous non-security coding) — never \"gemini-helium-high\", \"gemini-helium-low\", or omitted model."
+                    )
+                    check_and_handle_trigger(
+                        "SWARM_ONLY",
+                        f"swarm:{matched_action}:role_impl",
+                        reason,
+                        tool_name,
+                        step_idx,
+                        conv_id,
+                        False,
+                        collector=collector,
+                        stop_on_enforce=stop_on_enforce,
+                    )
+                    return
 
 def _run_breaker(payload, stop_on_enforce=True, collector=None):
     passthrough_out = os.environ.get("BREAKER_PASSTHROUGH_OUT", "")

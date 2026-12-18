@@ -162,7 +162,7 @@ When stopping for approval, offer the execution choice:
 
 **"Plan complete, reviewed, and saved to `docs/plans/<filename>.md`. Ready to proceed once you approve — or let me know if you want any adjustments:**
 
-**1. Peer-Pipeline Swarm (`/start` default, or `/start-small` for bounded changes)** - Spawns an isolated `gemini-4-neon-high` share-workspace implementer + `gemini-4-neon-xhigh` peer reviewers (`code-rev` + `sec-rev`; `~117k` 4-worker floor — never `claude-opus-5-5-high` unless explicitly requested by the user) + `gemini-4-hydrogen-low` stall monitor for hands-off Phases 4–9 (or `gemini-4-neon-medium` `impl` + `gemini-4-neon-xhigh` reviewers under `/start-small`)
+**1. Peer-Pipeline Swarm (`/start` default, or `/start-small` for bounded changes)** - Spawns an isolated `gemini-4-neon-high` share-workspace implementer + `gemini-4-neon-xhigh` peer reviewers (`code-rev` + `sec-rev`; `~117k` 4-worker floor — never `claude-opus-5-5-high` unless explicitly requested by the user) + `gemini-helium-low` stall monitor for hands-off Phases 4–9 (or `gemini-helium-xhigh` `impl` + `gemini-4-neon-xhigh` reviewers under `/start-small`, escalating to `gemini-4-neon-high` for auth/RBAC/crypto/SSRF/concurrency)
 
 **2. Step-by-Step `swarm` (`subagent-driven-development`)** - Dispatches a fresh `swarm` `impl` worker (`gemini-4-neon-high`, `workspace: "share"`) per task/phase with Coordinator gates and one-shot `gemini-4-neon-xhigh` `swarm` reviews between tasks
 

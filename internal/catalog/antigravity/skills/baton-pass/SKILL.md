@@ -5,7 +5,7 @@ description: >-
   context picks up the work — both with swarm (peer-pipeline-swarm / native
   swarm) and without swarm (inline). MANDATORY in Antigravity and Gemini when
   the breaker hook warns that the context estimate has reached ~310k tokens (it
-  blocks at ~350k, sized for 512k compaction on Neon, Argon, and Hydrogen),
+  blocks at ~350k, sized for 512k compaction on Neon and Helium),
   before auto-compaction hits, or when asked to "pass the baton", "baton pass",
   "save active context", "snapshot context", or "continue from active context".
   Not a replacement for regular handoffs.
@@ -67,7 +67,7 @@ Keep the file under 200 lines of dense, verifiable facts (no conversational fill
 
 ### Without Swarm (Inline Session)
 
-1. If a standalone persistent sleeping `ops` worker (`ops`, `ops-2`, ...) or `scout` was spawned on `gemini-4-hydrogen-high` (`workspace: "inherit"`) for mechanical scouting/test/build/CI work, read any final `/tmp/*.md` pointer it wrote and terminate it with `swarm{action: "kill", name: "ops"}` (`swarm{action: "status"|"kill"}` and `/tmp/*.md` reads remain exempt at `>=350k` for both Root and Child Orchestrators).
+1. If a standalone persistent sleeping `ops` worker (`ops`, `ops-2`, ...) or `scout` was spawned on `gemini-helium-high` (`workspace: "inherit"`) for mechanical scouting/test/build/CI work, read any final `/tmp/*.md` pointer it wrote and terminate it with `swarm{action: "kill", name: "ops"}` (`swarm{action: "status"|"kill"}` and `/tmp/*.md` reads remain exempt at `>=350k` for both Root and Child Orchestrators).
 2. Read `/tmp/subagent-context-<project>-<stream>.md` if a previous worker wrote findings or diffs there (`read_file` on `/tmp/*.md` and `ACTIVE_CONTEXT.md` remains exempt even at `>=350k`).
 3. Write `~/.gemini/handoffs/<project-key>/<YYYY-MM-DD-HHMMSS>-<slug>-ACTIVE_CONTEXT.md` with `Execution Mode: inline` and mirror to `<appDataDir>/brain/<conversation-id>/ACTIVE_CONTEXT.md`. Writing `ACTIVE_CONTEXT.md` unlocks `+50k` tokens in Root (and `+25k` tokens in a `swarm` Child Orchestrator) for final git status/commit cleanup and relay.
 4. If Prism MCP is configured, call `session_save_handoff` with the current state and next steps.

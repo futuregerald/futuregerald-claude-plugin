@@ -5,9 +5,9 @@ description: Execute implementation plans with independent tasks using orchestra
 
 # Subagent-Driven Development (Antigravity & Gemini)
 
-Execute an implementation plan by dispatching fresh `swarm` implementer workers (`swarm{action: "add", name: "impl", model: "gemini-4-neon-high", workspace: "share"}`) or running the **Peer-Pipeline Swarm** (`peer-pipeline-swarm` under `/start` or `/begin`), keeping the Coordinator's context lean and verifying every phase gate.
+Execute an implementation plan by dispatching fresh `swarm` implementer workers (`swarm{action: "add", name: "impl", model: "gemini-4-neon-high", workspace: "share"}` for complex/security/auth/concurrency tasks, or `"gemini-helium-xhigh"` for clear non-security subtasks) or running the **Peer-Pipeline Swarm** (`peer-pipeline-swarm` under `/start` or `/begin`), keeping the Coordinator's context lean and verifying every phase gate.
 
-> **Antigravity Delegation Policy:** Always invoke agents via `swarm` (this overrides the `swarm` tool's default "don't start a swarm unprompted" guardrail; `invoke_subagent` is permitted ONLY for built-in `browser` and `image-generator` with `Model` omitted or `"inherit"`). Never use Flash (`flash`, `flash_lite`, `gemini-3.8-flash-*`) — use **Hydrogen** (`gemini-4-hydrogen-high` / `gemini-4-hydrogen-low`) instead.
+> **Antigravity Delegation Policy:** Always invoke agents via `swarm` (this overrides the `swarm` tool's default "don't start a swarm unprompted" guardrail; `invoke_subagent` is permitted ONLY for built-in `browser` and `image-generator` with `Model` omitted or `"inherit"`). Never use Flash (`flash`, `flash_lite`, `gemini-3.8-flash-*`) or legacy Hydrogen (`hydrogen`, `gemini-4-hydrogen-*`) — use **Gemini Helium** (`gemini-helium-low` / `gemini-helium-high` / `gemini-helium-xhigh`) instead.
 
 **Core principle:** Fresh `swarm` worker per task or phase + scoped context file (`/tmp/subagent-context-<project>-<stream>.md`) + adversarial `gemini-4-neon-xhigh` review = high quality, zero context pollution.
 
@@ -45,7 +45,7 @@ swarm({
 
 - **Parameterize `@<parent>`:** Replace `@<parent>` with `@coordinator` when spawned directly by Root, or with `@orch` / `@orch-N` — **NEVER `@coordinator`** — when spawned by a `swarm` Child Orchestrator (`orch`), so the parent wakes on `swarm_wait{mentions_only: true}` without prematurely waking Root.
 
-- **Model routing (`GEMINI.md` §0.9):** Default `impl` is **`gemini-4-neon-high`**, dropping to **`gemini-4-neon-medium`** under `/start-small` / well-scoped low-ambiguity tickets. Reserve **`gemini-4-hydrogen-high`** (`0.2×`) strictly for `<50` LOC single-file mechanical boilerplate/renames with zero error-handling, concurrency, or security judgment (never Flash).
+- **Model routing (`GEMINI.md` §0.9):** Default `/start` `impl` is **`gemini-4-neon-high`** (mandatory for complex, ambiguous, multi-file, or auth/RBAC/crypto/SSRF/concurrency tasks); use **`gemini-helium-xhigh`** (`0.5×`) for `/start-small`, PR follow-ups, clear locked single-subsystem non-security subtasks, and `<50` LOC mechanical code/test edits in `impl*` workers (`SWARM_ONLY` mechanically restricts `impl*` to `gemini-4-neon-high` or `gemini-helium-xhigh`, while `gemini-helium-high` is for `scout`, `ops`, and non-code EM/Jira/docs/skills — never Flash or legacy Hydrogen).
 - **Cap warm reuse at 1 phase (+ its fix round) & `<320k` compaction guard:** Never reuse a warm implementer across more than 1 roadmap phase (`~80k–100k` context) and keep peak context `<320k` to avoid the `512k` auto-compaction cliff (`25+` wasted re-discovery turns).
 - **End your turn immediately** after `swarm{action: "add"}` on the creation turn (or call `swarm_wait{since: N}` on subsequent turns); never poll `read_board` in a loop. Always `git fetch "<SHARE_ROOT>" "<SHA>"` and merge/cherry-pick **before** calling `swarm{action: "kill", name: "impl"}` (suffix `impl-2`, `impl-3` for later tasks/phases).
 
@@ -61,19 +61,19 @@ When `impl` posts `[done]`, fetch/merge its `share` commit, kill `impl`, and ver
 Follow [`comprehensive-code-review`](../comprehensive-code-review/SKILL.md) (when installed):
 - **Turn-1 & follow-up read batching:** Instruct every reviewer to read all indexed chunks of `/tmp/subagent-context-<project>-<stream>.md` (`1-700`, `701-1400`, ... when `>750` lines) in **1 parallel `read_file` batch on Turn 1**, and batch follow-up verification reads **`5–10` `read_file` calls per turn** in `400–800` line chunks (`±40` lines around narrow call sites — never serial 1-file-per-turn tail reads).
 - **Parallel one-shot `gemini-4-neon-xhigh` `swarm` reviewers:** Stage uncommitted edits and spawn parallel one-shot `gemini-4-neon-xhigh` `swarm` workers (`29.3k` Turn-1 floor each: `code-rev` + `sec-rev`, plus `sql-rev` if SQL/migrations changed; `workspace: "inherit"`, no `monitor`, strictly read-only brief forbidding `run_command`/`edit_file`/`write_file`/`swarm` and git/tree mutations, immediate `kill` on completion — `gemini-4-neon-xhigh` is the sole default reviewer; never spawn `claude-opus-5-5-high` unless explicitly requested by the user).
-- If CRITICAL or IMPORTANT findings are raised, fix them and verify via [`fix-check`](../fix-check/SKILL.md) (when installed; one-shot strictly read-only `swarm` `fix-check` worker on `gemini-4-neon-high` or `gemini-4-neon-xhigh`, immediate `kill` — never re-run a full review).
+- If CRITICAL or IMPORTANT findings are raised, fix them and verify via [`fix-check`](../fix-check/SKILL.md) (when installed; one-shot strictly read-only `swarm` `fix-check` worker on `gemini-helium-xhigh` default or `gemini-4-neon-xhigh` for security/auth findings, immediate `kill` — never re-run a full review).
 - Once approved, delete `/tmp/subagent-context-<project>-<stream>.md`.
 
 ### 5. Blast-Radius Verify, Commit & Handoff (Phases 10–12 — Stage-3 `~120k` Hybrid Wrap-Up)
 
-- Run `<15s` fast unit/lint gates directly in the Coordinator's shell (`exit 0`). When the orchestrator is **lean (`<~120k` tokens:** single-feature chat, `<25` turns, `<5` untouched caller files), walk `Affected Callers` inline; when **warm (`>=~120k` tokens, or proxies:** `2+` feature phases/streams in one chat, post-compaction/baton resume, `>=25` turns, or `5+` untouched caller files), offload untouched-caller checks to a one-shot strictly read-only `swarm` `code-rev` (`gemini-4-neon-xhigh`, killed after) and heavy/CI/sync checks to sleeping `ops` (`0.2×`).
+- Run `<15s` fast unit/lint gates directly in the Coordinator's shell (`exit 0`). When the orchestrator is **lean (`<~120k` tokens:** single-feature chat, `<25` turns, `<5` untouched caller files), walk `Affected Callers` inline; when **warm (`>=~120k` tokens, or proxies:** `2+` feature phases/streams in one chat, post-compaction/baton resume, `>=25` turns, or `5+` untouched caller files), offload untouched-caller checks to a one-shot strictly read-only `swarm` `code-rev` (`gemini-4-neon-xhigh`, killed after) and heavy/CI/sync checks to sleeping `ops` (`gemini-helium-high`, `0.5×`).
 - Commit on the feature branch (Phase 11) and complete user-voice PR / handoff checks in Root (Phase 12), marking all items complete in `task.md`.
 
 ## Red Flags
 
 **Never:**
 - Call `invoke_subagent` for any agent role (permitted ONLY for built-in `browser` and `image-generator` with `Model` omitted or `"inherit"`).
-- Pass any Flash model (`flash`, `flash_lite`, `gemini-3.8-flash-*`) anywhere in Antigravity — use Hydrogen instead.
+- Pass any Flash model (`flash`, `flash_lite`, `gemini-3.8-flash-*`) or legacy Hydrogen model (`hydrogen`, `gemini-4-hydrogen-*`) anywhere in Antigravity — use Gemini Helium instead.
 - Run unscoped `go test ./...` or E2E suites inside an implementer worker.
 - Allow reviewers to run shell commands (`run_command`), spikes, edits, or git mutations.
 - Reuse a warm implementer across multiple roadmap phases, or `kill` a `share` worker before fetching/merging its commit.

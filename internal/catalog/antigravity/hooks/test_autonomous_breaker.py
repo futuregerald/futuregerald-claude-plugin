@@ -2130,7 +2130,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                 "conversationId": "test-baton-auth-warn",
                 "transcriptPath": str(t_path),
                 "stepIdx": 4,
-                "toolCall": {"name": "swarm", "args": {"action": "add", "name": "worker", "model": "gemini-4-hydrogen-high", "brief": "go"}}
+                "toolCall": {"name": "swarm", "args": {"action": "add", "name": "worker", "model": "gemini-helium-high", "brief": "go"}}
             }
             res_sub = self.execute_breaker(payload_sub, env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir})
             self.assertEqual(res_sub.returncode, 0)
@@ -2731,7 +2731,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                 "conversationId": "test-baton-swarm-warn",
                 "transcriptPath": str(t_path),
                 "stepIdx": 3,
-                "toolCall": {"name": "swarm", "args": {"action": "add", "name": "impl", "brief": "work"}}
+                "toolCall": {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "brief": "work"}}
             }
             res_warn = self.execute_breaker(payload_swarm_add, env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir})
             self.assertEqual(res_warn.returncode, 0)
@@ -3171,7 +3171,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                     "conversationId": "test-coord-swarm",
                     "transcriptPath": str(t_path),
                     "stepIdx": 3,
-                    "toolCall": {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-argon-medium", "workspace": "share", "brief": "go"}},
+                    "toolCall": {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "workspace": "share", "brief": "go"}},
                 },
                 env={"BREAKER_BATON_MODE": "enforce", "BREAKER_STATE_DIR": tmpdir},
             )
@@ -3189,7 +3189,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                 "cache_read_tokens": 340000,
                 "output_tokens": 500,
                 "content": "added worker",
-                "tool_calls": [{"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-argon-medium", "workspace": "share", "brief": "go"}}],
+                "tool_calls": [{"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "workspace": "share", "brief": "go"}}],
             })
             self.write_jsonl(t_path, steps)
             self.write_jsonl(t_full_path, steps)
@@ -4443,15 +4443,63 @@ class TestAutonomousBreaker(unittest.TestCase):
                 data = json.loads(res.stdout)
                 self.assertEqual(data.get("decision"), "deny", f"expected swarm flash deny for {tc}")
                 self.assertIn("Swarm-Only Policy", data.get("reason", ""))
-                self.assertIn("gemini-4-hydrogen-high", data.get("reason", ""))
+                self.assertIn("gemini-helium-high", data.get("reason", ""))
+                self.assertIn("gemini-helium-low", data.get("reason", ""))
+                self.assertIn("gemini-helium-xhigh", data.get("reason", ""))
 
-            allowed_swarm_calls = [
+            denied_hydrogen_builtin_calls = [
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "hydrogen", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "gemini-4-hydrogen-high", "Prompt": "open"}},
+                {"name": "invoke_subagent", "args": {"TypeName": '"browser"', "Model": '"gemini-4-hydrogen-low"'}},
+                {"name": "invoke_subagent", "args": {"type_name": "IMAGE-GENERATOR", "model": "GEMINI-4-HYDROGEN-MEDIUM"}},
+                {"name": "invoke_subagent", "args": {"TypeName": "image-generator", "Model": "gemini-4-hydrogen-xhigh"}},
+            ]
+            for tc in denied_hydrogen_builtin_calls:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected hydrogen deny for {tc}")
+                self.assertIn("Swarm-Only Policy", data.get("reason", ""))
+                self.assertIn("inherit", data.get("reason", "").lower())
+                self.assertIn("gemini-helium-high", data.get("reason", ""))
+
+            denied_swarm_hydrogen_calls = [
                 {"name": "swarm", "args": {"action": "add", "name": "scout", "model": "gemini-4-hydrogen-high", "brief": "read"}},
                 {"name": "swarm", "args": {"action": "add", "name": "monitor", "model": "gemini-4-hydrogen-low", "brief": "watch"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-hydrogen-medium", "brief": "code"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-hydrogen-xhigh", "brief": "code"}},
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": "hydrogen", "brief": "read"}},
+                {"name": "swarm", "args": {"Action": '"ADD"', "Model": '"gemini-4-hydrogen-high"', "name": "scout", "brief": "read"}},
+                {"name": "swarm", "args": {"action": "model", "name": "scout", "model": "GEMINI-4-HYDROGEN-LOW"}},
+                {"name": "swarm", "args": {"action": "model", "name": "impl", "model": "gemini-4-hydrogen-medium"}},
+                {"name": "swarm", "args": {"action": "model", "name": "impl", "model": "gemini-4-hydrogen-xhigh"}},
+                {"name": "swarm", "args": {"action": "model", "name": "impl", "model": "gemini-4-hydrogen-high"}},
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": ["gemini-helium-high", "gemini-4-hydrogen-high"], "brief": "nested list"}},
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": {"primary": "gemini-4-hydrogen-low"}, "brief": "nested dict"}},
+                {"name": "swarm", "args": '{"action":"add","name":"scout","model":"gemini-4-hydrogen-high","brief":"read"}'},
+            ]
+            for tc in denied_swarm_hydrogen_calls:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected swarm hydrogen deny for {tc}")
+                self.assertIn("Swarm-Only Policy", data.get("reason", ""))
+                self.assertIn("gemini-helium-low", data.get("reason", ""))
+                self.assertIn("gemini-helium-high", data.get("reason", ""))
+                self.assertIn("gemini-helium-xhigh", data.get("reason", ""))
+
+            allowed_swarm_calls = [
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": "gemini-helium-high", "brief": "read"}},
+                {"name": "swarm", "args": {"action": "add", "name": "hydrogen-audit", "model": "gemini-helium-high", "brief": "remove legacy hydrogen references"}},
+                {"name": "swarm", "args": {"action": "add", "name": "monitor", "model": "gemini-helium-low", "brief": "watch"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl-small", "model": "gemini-helium-xhigh", "brief": "code"}},
                 {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "brief": "code"}},
                 {"name": "swarm", "args": {"action": "add", "name": "rev", "model": "gemini-4-neon-xhigh", "brief": "review"}},
-                {"name": "swarm", "args": {"action": "add", "name": "impl", "brief": "inherit default"}},
-                {"name": "swarm", "args": {"action": "model", "name": "impl", "model": "gemini-4-neon-medium"}},
+                {"name": "swarm", "args": {"action": "add", "name": "worker", "brief": "inherit default"}},
+                {"name": "swarm", "args": {"action": "model", "name": "impl", "model": "gemini-helium-xhigh"}},
+                {"name": "swarm", "args": {"action": "model", "name": "scout", "model": "gemini-helium-high"}},
+                {"name": "swarm", "args": {"action": "model", "name": "monitor", "model": "gemini-helium-low"}},
+                {"name": "swarm", "args": {"action": "model", "name": "impl", "model": "gemini-4-neon-high"}},
                 {"name": "swarm", "args": {"action": "status"}},
                 {"name": "swarm", "args": {"action": "kill", "name": "scout"}},
             ]
@@ -4653,7 +4701,7 @@ class TestAutonomousBreaker(unittest.TestCase):
                 self.assertEqual(res.returncode, 0)
                 self.assertEqual(res.stdout, "", f"expected allow for {tc}, got {res.stdout}")
 
-            swarm_flash_cases = [
+            swarm_blocked_model_cases = [
                 (
                     {"name": "swarm", "args": {"model": "gemini-3.8-flash-low", "name": "scout"}},
                     "swarm:unknown:flash",
@@ -4666,8 +4714,32 @@ class TestAutonomousBreaker(unittest.TestCase):
                     {"name": "swarm", "args": {"Action": "status", "action": "add", "model": "gemini-3.8-flash-low"}},
                     "swarm:add:flash",
                 ),
+                (
+                    {"name": "swarm", "args": {"model": "gemini-4-hydrogen-high", "name": "scout"}},
+                    "swarm:unknown:hydrogen",
+                ),
+                (
+                    {"name": "swarm", "args": {"action": "add", "model": "gemini-4-hydrogen-high", "name": "scout"}},
+                    "swarm:add:hydrogen",
+                ),
+                (
+                    {"name": "swarm", "args": {"action": "model", "model": "gemini-4-hydrogen-low", "name": "monitor"}},
+                    "swarm:model:hydrogen",
+                ),
+                (
+                    {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "gemini-4-hydrogen-high"}},
+                    "invoke_subagent:browser:hydrogen",
+                ),
+                (
+                    {"name": "swarm", "args": {"action": "add", "model": ["gemini-4-hydrogen-high", "gemini-3.8-flash-low"], "name": "scout"}},
+                    "swarm:add:flash",
+                ),
+                (
+                    {"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "gemini-4-hydrogen-high", "model": "flash"}},
+                    "invoke_subagent:browser:flash",
+                ),
             ]
-            for tc, expected_target in swarm_flash_cases:
+            for tc, expected_target in swarm_blocked_model_cases:
                 case_log = Path(tmpdir) / f"{expected_target.replace(':', '_')}.jsonl"
                 res = self.execute_breaker(
                     {"stepIdx": 1, "toolCall": tc},
@@ -5034,6 +5106,189 @@ class TestAutonomousBreaker(unittest.TestCase):
             mixed_add_data = json.loads(res_mixed_add_450k.stdout)
             self.assertEqual(mixed_add_data.get("decision"), "deny")
             self.assertIn("450000", mixed_add_data.get("reason", ""))
+
+    def test_swarm_only_blocks_invalid_helium_id_and_deprecated_medium_with_precedence(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_env = {"BREAKER_STATE_DIR": tmpdir}
+
+            invalid_helium_cases = [
+                ({"name": "swarm", "args": {"action": "add", "name": "scout", "model": "gemini-4-helium-high", "brief": "read"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "add", "name": "monitor", "model": "gemini-4-helium-low", "brief": "watch"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": "GEMINI-4-HELIUM-XHIGH", "brief": "code"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "model", "name": "scout", "model": "gemini-4-helium-medium"}}, "swarm:model:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "status", "model": "gemini-4-helium-high"}}, "swarm:status:invalid_helium_id"),
+                ({"name": "swarm", "args": {"model": "gemini-4-helium-low", "name": "scout"}}, "swarm:unknown:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "add", "name": "scout", "model": ["gemini-helium-high", "gemini-4-helium-high"], "brief": "nested"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "add", "name": "scout", "model": {"primary": "gemini-4-helium-xhigh"}, "brief": "nested"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "swarm", "args": '{"action":"add","name":"scout","model":"gemini-4-helium-high","brief":"str"}'}, "swarm:add:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "add", "name": "scout", "model": "Gemini 4 Helium (High)", "brief": "display"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": "Gemini 4 Helium (Medium)", "brief": "display"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "gemini-4-helium-high", "Prompt": "open"}}, "invoke_subagent:browser:invalid_helium_id"),
+                ({"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "Gemini 4 Helium (High)", "Prompt": "open"}}, "invoke_subagent:browser:invalid_helium_id"),
+                ({"name": "invoke_subagent", "args": {"TypeName": "image-generator", "Model": "GEMINI-4-HELIUM-LOW", "Prompt": "draw"}}, "invoke_subagent:image-generator:invalid_helium_id"),
+            ]
+            for idx, (tc, expected_target) in enumerate(invalid_helium_cases):
+                case_log = Path(tmpdir) / f"invalid_helium_{idx}.jsonl"
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env={**base_env, "BREAKER_LOG_PATH": str(case_log)})
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected invalid_helium_id deny for {tc}")
+                reason = data.get("reason", "")
+                self.assertIn("Swarm-Only Policy", reason)
+                self.assertIn("-4-", reason)
+                self.assertIn("gemini-helium-low", reason)
+                self.assertIn("gemini-helium-high", reason)
+                self.assertIn("gemini-helium-xhigh", reason)
+                entries = [json.loads(line) for line in case_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertEqual(entries[-1].get("target"), expected_target)
+
+            deprecated_medium_cases = [
+                ({"name": "swarm", "args": {"action": "add", "name": "scout", "model": "gemini-helium-medium", "brief": "read"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": "GEMINI-HELIUM-MEDIUM", "brief": "code"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "code-rev", "model": "gemini-4-neon-medium", "brief": "rev"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "model", "name": "scout", "model": "GEMINI-4-NEON-MEDIUM"}}, "swarm:model:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "status", "model": "gemini-helium-medium"}}, "swarm:status:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "scout", "model": ["gemini-helium-high", "gemini-helium-medium"], "brief": "nested"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "scout", "model": {"primary": "gemini-4-neon-medium"}, "brief": "nested"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": '{"action":"add","name":"scout","model":"gemini-4-neon-medium","brief":"str"}'}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "scout", "model": "Gemini Helium (Medium)", "brief": "display"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": "Gemini 4 Neon (Medium)", "brief": "display"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "code-rev-auth", "model": "Gemini Neon (Medium)", "brief": "display"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "model", "model": "Gemini Helium (Medium)"}}, "swarm:model:deprecated_medium"),
+                ({"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "gemini-helium-medium", "Prompt": "open"}}, "invoke_subagent:browser:deprecated_medium"),
+                ({"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": "Gemini Helium (Medium)", "Prompt": "open"}}, "invoke_subagent:browser:deprecated_medium"),
+                ({"name": "invoke_subagent", "args": {"TypeName": "image-generator", "Model": "gemini-4-neon-medium", "Prompt": "draw"}}, "invoke_subagent:image-generator:deprecated_medium"),
+            ]
+            for idx, (tc, expected_target) in enumerate(deprecated_medium_cases):
+                case_log = Path(tmpdir) / f"deprecated_medium_{idx}.jsonl"
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env={**base_env, "BREAKER_LOG_PATH": str(case_log)})
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected deprecated_medium deny for {tc}")
+                reason = data.get("reason", "")
+                self.assertIn("Swarm-Only Policy", reason)
+                self.assertIn("gemini-helium-high", reason)
+                self.assertIn("gemini-helium-xhigh", reason)
+                self.assertIn("gemini-4-neon-high", reason)
+                entries = [json.loads(line) for line in case_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertEqual(entries[-1].get("target"), expected_target)
+
+            precedence_cases = [
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": ["gemini-4-hydrogen-high", "gemini-3.8-flash-low"], "brief": "x"}}, "swarm:add:flash"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": ["gemini-4-helium-high", "gemini-4-hydrogen-high"], "brief": "x"}}, "swarm:add:hydrogen"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": ["gemini-helium-medium", "gemini-4-helium-high"], "brief": "x"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-helium-medium", "brief": "x"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "code-rev", "model": "gemini-4-neon-medium", "brief": "x"}}, "swarm:add:deprecated_medium"),
+                ({"name": "swarm", "args": {"action": "add", "name": "monitor", "model": "gemini-4-helium-low", "brief": "x"}}, "swarm:add:invalid_helium_id"),
+                ({"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": ["gemini-helium-medium", "gemini-4-helium-high"]}}, "invoke_subagent:browser:invalid_helium_id"),
+                ({"name": "invoke_subagent", "args": {"TypeName": "browser", "Model": ["gemini-4-helium-high", "gemini-4-hydrogen-low"]}}, "invoke_subagent:browser:hydrogen"),
+            ]
+            for idx, (tc, expected_target) in enumerate(precedence_cases):
+                case_log = Path(tmpdir) / f"precedence_{idx}.jsonl"
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env={**base_env, "BREAKER_LOG_PATH": str(case_log)})
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected precedence deny for {tc}")
+                entries = [json.loads(line) for line in case_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertEqual(entries[-1].get("target"), expected_target)
+
+    def test_swarm_only_role_model_guards_and_zero_false_positives(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_env = {"BREAKER_STATE_DIR": tmpdir}
+
+            denied_role_cases = [
+                ({"name": "swarm", "args": {"action": "add", "name": "plan-rev", "model": "gemini-4-neon-high", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": "code-rev", "model": "gemini-helium-xhigh", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": "sec-rev-2", "model": "gemini-helium-high", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": "sql-rev-10", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": "editor-rev", "model": "", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": "code-rev-2", "model": "Gemini 4 Neon (XHigh)", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": "code-rev-auth", "model": "gemini-4-neon-high", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": "sec-rev-api", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": " Code-Rev ", "model": "gemini-helium-high", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "model", "name": "sec-rev", "model": "gemini-4-neon-high"}}, "swarm:model:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "model", "name": "plan-rev-2"}}, "swarm:model:role_reviewer"),
+                ({"name": "swarm", "args": {"Action": "ADD", "Name": "CODE-REV", "Model": "gemini-helium-low", "brief": "rev"}}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": '{"action":"add","name":"code-rev","model":"gemini-4-neon-high","brief":"rev"}'}, "swarm:add:role_reviewer"),
+                ({"name": "swarm", "args": {"action": "add", "name": "monitor", "model": "gemini-helium-high", "brief": "watch"}}, "swarm:add:role_monitor"),
+                ({"name": "swarm", "args": {"action": "add", "name": "monitor-2", "model": "gemini-4-neon-high", "brief": "watch"}}, "swarm:add:role_monitor"),
+                ({"name": "swarm", "args": {"action": "add", "name": " monitor ", "model": "gemini-helium-high", "brief": "watch"}}, "swarm:add:role_monitor"),
+                ({"name": "swarm", "args": {"action": "add", "name": "monitor", "brief": "watch"}}, "swarm:add:role_monitor"),
+                ({"name": "swarm", "args": {"action": "model", "name": "monitor-1", "model": "gemini-helium-xhigh"}}, "swarm:model:role_monitor"),
+                ({"name": "swarm", "args": {"action": "model", "name": "monitor", "model": None}}, "swarm:model:role_monitor"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-helium-high", "brief": "code"}}, "swarm:add:role_impl"),
+                ({"name": "swarm", "args": {"action": "add", "name": " impl ", "model": "gemini-helium-high", "brief": "code"}}, "swarm:add:role_impl"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "tasks": ["pkg/a", "pkg/b"], "model": "gemini-helium-high", "brief": "code"}}, "swarm:add:role_impl"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "n": 3, "model": "gemini-helium-high", "brief": "code"}}, "swarm:add:role_impl"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl-2", "model": "gemini-helium-low", "brief": "code"}}, "swarm:add:role_impl"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl-breaker", "model": "gemini-4-neon-xhigh", "brief": "code"}}, "swarm:add:role_impl"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl-stream_1", "model": "claude-opus-5-5-high", "brief": "code"}}, "swarm:add:role_impl"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "brief": "code"}}, "swarm:add:role_impl"),
+                ({"name": "swarm", "args": {"action": "model", "name": "impl-small", "model": "gemini-helium-high"}}, "swarm:model:role_impl"),
+                ({"name": "swarm", "args": {"action": "model", "name": "impl", "model": ["gemini-4-neon-high"]}}, "swarm:model:role_impl"),
+                ({"name": "swarm", "args": {"action": "add", "name": "impl", "Model": "gemini-4-neon-high", "model": "gemini-helium-high", "brief": "dup"}}, "swarm:add:role_impl"),
+            ]
+            for idx, (tc, expected_target) in enumerate(denied_role_cases):
+                case_log = Path(tmpdir) / f"role_deny_{idx}.jsonl"
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env={**base_env, "BREAKER_LOG_PATH": str(case_log)})
+                self.assertEqual(res.returncode, 0)
+                data = json.loads(res.stdout)
+                self.assertEqual(data.get("decision"), "deny", f"expected role deny for {tc}")
+                self.assertIn("Swarm-Only Policy", data.get("reason", ""))
+                entries = [json.loads(line) for line in case_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertEqual(entries[-1].get("target"), expected_target)
+
+            allowed_role_and_nonguarded_cases = [
+                {"name": "swarm", "args": {"action": "add", "name": "plan-rev", "model": "gemini-4-neon-xhigh", "brief": "rev"}},
+                {"name": "swarm", "args": {"action": "add", "name": "code-rev-2", "model": "gemini-4-neon-xhigh", "brief": "rev"}},
+                {"name": "swarm", "args": {"action": "add", "name": "code-rev-auth", "model": "Gemini-4-Neon-XHigh", "brief": "rev"}},
+                {"name": "swarm", "args": {"action": "add", "name": "sec-rev-api", "model": "gemini-4-neon-xhigh", "brief": "rev"}},
+                {"name": "swarm", "args": {"action": "add", "name": "sec-rev", "model": "claude-opus-5-5-high", "brief": "opt-in"}},
+                {"name": "swarm", "args": {"action": "add", "name": "sql-rev-3", "model": "GEMINI-4-NEON-XHIGH", "brief": "rev"}},
+                {"name": "swarm", "args": {"action": "add", "name": "editor-rev-2", "model": "gemini-4-neon-xhigh", "brief": "rev"}},
+                {"name": "swarm", "args": {"action": "model", "name": "code-rev", "model": "gemini-4-neon-xhigh"}},
+                {"name": "swarm", "args": {"action": "model", "model": "gemini-4-neon-high"}},
+                {"name": "swarm", "args": {"action": "add", "name": "monitor", "model": "gemini-helium-low", "brief": "watch"}},
+                {"name": "swarm", "args": {"action": "add", "name": "monitor-2", "model": "Gemini-Helium-Low", "brief": "watch"}},
+                {"name": "swarm", "args": {"action": "model", "name": "monitor-1", "model": "gemini-helium-low"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-4-neon-high", "brief": "code"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl-breaker", "model": "Gemini-Helium-XHigh", "brief": "code"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl-stream_2", "model": "GEMINI-4-NEON-HIGH", "brief": "code"}},
+                {"name": "swarm", "args": {"action": "model", "name": "impl-2", "model": "gemini-helium-xhigh"}},
+                {"name": "swarm", "args": {"action": "kill", "name": "impl"}},
+                {"name": "swarm", "args": {"action": "kill", "name": "code-rev"}},
+                {"name": "swarm", "args": {"action": "kill", "name": "monitor"}},
+                {"name": "swarm", "args": {"action": "status", "name": "impl"}},
+                {"name": "swarm", "args": {"action": "models", "name": "code-rev"}},
+                {"name": "swarm", "args": {"action": "title", "name": "monitor", "title": "work"}},
+                {"name": "swarm", "args": {"name": "impl"}},
+                {"name": "swarm", "args": {"action": "add", "name": "scout", "model": "gemini-helium-high", "brief": "read"}},
+                {"name": "swarm", "args": {"action": "add", "name": "ops", "model": "gemini-helium-high", "brief": "ops"}},
+                {"name": "swarm", "args": {"action": "add", "name": "planner", "model": "gemini-4-neon-high", "brief": "plan"}},
+                {"name": "swarm", "args": {"action": "add", "name": "orch", "model": "gemini-4-neon-high", "brief": "orch"}},
+                {"name": "swarm", "args": {"action": "add", "name": "fix-check", "model": "gemini-helium-xhigh", "brief": "check"}},
+                {"name": "swarm", "args": {"action": "add", "name": "fix-check", "model": "gemini-4-neon-xhigh", "brief": "sec check"}},
+                {"name": "swarm", "args": {"action": "add", "name": "extract", "model": "gemini-helium-low", "brief": "ext"}},
+                {"name": "swarm", "args": {"action": "add", "name": "revert", "model": "gemini-helium-high", "brief": "revert"}},
+                {"name": "swarm", "args": {"action": "add", "name": "worker", "brief": "inherit"}},
+                {"name": "swarm", "args": {"action": "add", "name": "monitoring", "model": "gemini-helium-high", "brief": "not monitor"}},
+                {"name": "swarm", "args": {"action": "add", "name": "impl2", "model": "gemini-helium-high", "brief": "no hyphen"}},
+            ]
+            for tc in allowed_role_and_nonguarded_cases:
+                res = self.execute_breaker({"stepIdx": 1, "toolCall": tc}, env=base_env)
+                self.assertEqual(res.returncode, 0)
+                self.assertEqual(res.stdout, "", f"expected allow for {tc}, got {res.stdout}")
+
+            log_path = Path(tmpdir) / "role_log_mode.jsonl"
+            res_log = self.execute_breaker(
+                {"stepIdx": 1, "toolCall": {"name": "swarm", "args": {"action": "add", "name": "impl", "model": "gemini-helium-high", "brief": "code"}}},
+                env={**base_env, "BREAKER_LOG_PATH": str(log_path), "BREAKER_SWARM_ONLY_MODE": "log"},
+            )
+            self.assertEqual(res_log.returncode, 0)
+            self.assertEqual(res_log.stdout, "")
+            entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertEqual(entries[-1].get("target"), "swarm:add:role_impl")
+            self.assertEqual(entries[-1].get("mode"), "log")
 
 if __name__ == "__main__":
     unittest.main()

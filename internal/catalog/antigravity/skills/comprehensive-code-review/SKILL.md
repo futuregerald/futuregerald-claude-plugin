@@ -55,5 +55,5 @@ swarm({
 
 1. **Run `review-lens` (where configured):** On repos listed in `~/.gemini/config/skills/antigravity-orchestration/references/config.md`, run `--code` and `--concept` queries against the diff.
 2. **Fix findings:** Fix every CRITICAL and IMPORTANT finding (and trivial MINOR findings). Explain any factually wrong finding to the user with `file:line` evidence.
-3. **Verify fixes via `fix-check` (never a second full review):** After fixing CRITICAL/IMPORTANT findings, run [`fix-check`](../fix-check/SKILL.md) (when installed; one-shot `swarm` `fix-check` worker on `gemini-4-neon-high` or `gemini-4-neon-xhigh`, strictly read-only brief, killed immediately on completion) to verify that each finding is resolved and covered by a test.
+3. **Verify fixes via `fix-check` (never a second full review):** After fixing CRITICAL/IMPORTANT findings, run [`fix-check`](../fix-check/SKILL.md) (when installed; one-shot `swarm` `fix-check` worker on `gemini-helium-xhigh` default or `gemini-4-neon-xhigh` for security/auth findings, strictly read-only brief, killed immediately on completion) to verify that each finding is resolved and covered by a test.
 4. **Clean up:** Delete `/tmp/subagent-context-<project>-<stream>.md` once approved, and re-run Phase 10 (`Blast-radius verify`) if any code changed during review fixes.
